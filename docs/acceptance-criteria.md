@@ -1,0 +1,52 @@
+# Nimbus acceptance criteria
+
+Each phase closes with the commands run, their exit status, and the actual evidence or reason a check was unavailable. Estimates and thresholds are planning inputs. This foundation defines future gates and establishes no application, coverage, or throughput result.
+
+## Phase 0 · Foundation
+
+- The five requested Markdown files open with valid relative links and describe the local environment, repository layout, REST contract, DynamoDB key design, state guards, known failure windows, and phased verification.
+- Time estimates sum to 12.5 hours with up to 1.5 hours of contingency. Cloud authorization, cost targets, and local Git workflow are explicit.
+
+## Phase 1 · Local vertical slice
+
+- With emulator endpoints and dummy credentials, initialize a clean environment and run submit → poll → result against the local HTTP API. For the two-column sample, verify the returned row and column counts and the immutable result object's checksum.
+- Assert response codes, error envelopes, timestamps, relative URLs, `Location`, and content bounds against the API contract. Assert absent credentials are denied and another owner sees `404` for the same job ID.
+- Check emulator support for DynamoDB transaction conditions, S3 conditional create, SQS visibility, and redrive. Use isolated table, bucket, and queue names for integration runs. CI and local configuration reject missing emulator endpoints before constructing cloud clients.
+
+## Phase 2 · Reliability and coverage
+
+| Scenario | Required evidence |
+| --- | --- |
+| Concurrent submission and client retry | Same owner/key/payload returns one `jobId` and leaves one job/outbox pair. Same owner/key with a different payload returns `409`. Different owners can use the same key independently. Simulate a lost response and test logical expiry before TTL deletes the old row. |
+| Crash before queue send | Job/outbox commit succeeds and is observable. Restart or tick the dispatcher, then observe the job finish without client resubmission. |
+| Send succeeds before outbox update fails | A later dispatch can enqueue another copy. Verify both deliveries refer to one job, with one immutable result and one terminal state. |
+| Visibility timeout and worker loss | Interrupt a worker after its claim. Observe a later delivery reclaim the expired lease. Verify the old token cannot complete or fail the job. |
+| Concurrent and post-terminal duplicate delivery | While a lease is active, a competing delivery cannot claim another attempt. After completion, replay leaves `attemptCount`, terminal timestamp, result checksum, and object unchanged. |
+| Result put succeeds before completion fails | Simulate a lost S3 write response and a failed DynamoDB completion separately. A later claim or deadline recovery validates and reuses the stored artifact. Verify conditional writes reject overwrites and that invalid metadata, content or checksums cannot reach `SUCCEEDED`. |
+| Retry limits, poison messages, and mixed batches | Prove no more than five logical claims per job. Force poison or crash deliveries through the configured redrive path and observe the DLQ. A partial batch failure reports only the failed message IDs. Quarantining one delivery does not terminalize another live attempt. |
+| Deadline sweep | A job with expired dispatch intent receives `DISPATCH_TIMEOUT`. Expired running work with no artifact becomes `RETRIES_EXHAUSTED` or `JOB_DEADLINE_EXCEEDED` as appropriate. A valid artifact wins recovery success. A live lease, a transient S3 read failure, and stale GSI entries cannot cause a false terminal update. |
+| Visibility and validation | `GET .../result` exposes only the successful owner's artifact. Verify state-dependent conflicts, absent and expired rows, oversized payloads, malformed CSV, and handling of quotes and embedded newlines. |
+
+Use Pytest unit tests for parsing, validation, state guards, retry classification, and fault boundaries, with deterministic clocks and injected failures. Use Pytest integration tests for SDK persistence conditions, HTTP round trips, competing claims, and observable queue behavior across worker processes. For Lambda-specific behavior, exercise the event adapter with representative API Gateway and SQS event fixtures. Clearly label results by runner and emulator profile. Real AWS IAM, scheduler, event mapping, concurrency, and redrive behavior remain separately verifiable after authorization.
+
+Run the unit and integration suites with branch measurement enabled and a fail-under threshold of 80, for example `pytest --cov=nimbus --cov-branch --cov-report=term-missing --cov-fail-under=80` from the future backend environment. Count the domain, application services, and production API, worker, and maintenance adapters. Explicit omissions are limited to local launch and bootstrap glue and generated code. Retain the measured percentage and missing lines in CI output.
+
+## Phase 3 · Terraform, security, observability, and CI
+
+- A clean local checkout can reproduce Lambda artifacts and pass Terraform formatting and validation with pinned providers and a committed provider lock file. No apply runs in CI. A real cloud plan or smoke test is recorded separately when authorized.
+- Verify every API route requires authenticated identity and route scope in AWS configuration. Cross-owner reads fail in the application tests. Review role actions and resource ARNs against architecture, including source queue polling, S3 prefix boundaries, and maintenance index reads.
+- Document and check partial batch configuration, visibility and lease settings, redrive limits, S3 privacy and lifecycle, CloudWatch retention and alarms, and API and worker throttling. Sample structured test logs contain IDs, durations, and stable outcomes without credentials or CSV contents.
+- GitHub Actions runs backend unit and integration checks, coverage, and Terraform validation without AWS credentials. Add a frontend build check in Phase 4. Preserve logged commands and results from the local equivalent while the repository remains unpublished.
+- Document a region-specific usage-based estimate, projected spend cutoff, deployment approval gate, and teardown instructions with named resource checks. Any authorized AWS run records resources created and verifies cleanup at the end.
+
+## Phase 4 · Dashboard
+
+- The Vite build passes. A user can select a supported CSV, submit it under a generated idempotency key, and retry the same submission after an ambiguous response using that key.
+- The job view exposes the current lifecycle status and the returned summary or a stable failure code. Polling stops on terminal status or navigation away. Credentials stay in memory and out of URLs and browser persistence.
+
+## Phase 5 · Performance and recovery evidence
+
+- Run a repeatable Locust baseline against a clean local environment using **50 concurrent simulated clients** and **10,000 distinct submissions**. Use a fixed data seed, report the CSV shape and bytes, and submit one logical job per client at a time. Reuse a key when retrying the same logical submission. Use a fixed documented polling interval, record request rate and test timeout, and capture the configured and observed concurrency. Separate warm-up from the measured run.
+- Record accepted jobs/sec during the submission window and successful completions/sec from first measured submission through the last terminal observation or run timeout. Report p50, p95, and p99 for the submit API and for client-observed time from first submit attempt to terminal status. Record server-side queue delay from acceptance to first claim independently of polling. Identify the latency sample populations and account for timeouts, API errors, failed jobs, and incomplete work separately. Include status/result request counts and response times so polling and read load can be reproduced.
+- Run separate duplicate and fault scenarios. Measure delivered copies, unique jobs/artifacts, logical attempts, and any repeated work. Inject failures after durable acceptance and before publish, after worker claim, and after the result write. Record recovery time from each marked failure to observed terminal status, along with DLQ outcomes and the relevant retry profile.
+- Save raw Locust statistics plus job-level timestamps, counts, and the summary. Record commit, test date, exact command, workload seed and shape, software versions, host CPU/RAM, worker count, test duration, and emulator limits. State what was run locally or on AWS. If the target cannot be completed, report the observed job and concurrency counts with the stopping reason.
