@@ -1,6 +1,6 @@
 # Nimbus acceptance criteria
 
-Each phase closes with the commands run, their exit status, and the actual evidence or reason a check was unavailable. Estimates and thresholds are planning inputs. This foundation defines future gates and establishes no application, coverage, or throughput result.
+Each phase closes with the commands run, their exit status, and the actual evidence or reason a check was unavailable. Estimates and thresholds are planning inputs. The [local quickstart](../README.md#local-quickstart) provides repeatable commands to verify the core engine.
 
 ## Phase 0 · Foundation
 
@@ -13,7 +13,9 @@ Each phase closes with the commands run, their exit status, and the actual evide
 - Assert response codes, error envelopes, timestamps, relative URLs, `Location`, and content bounds against the API contract. Assert absent credentials are denied and another owner sees `404` for the same job ID.
 - Check emulator support for DynamoDB transaction conditions, S3 conditional create, SQS visibility, and redrive. Use isolated table, bucket, and queue names for integration runs. CI and local configuration reject missing emulator endpoints before constructing cloud clients.
 
-## Phase 2 · Reliability and coverage
+## Phase 2 · Core processing engine and reliability
+
+- Submit distinct aggregate jobs, verify the count, sum, mean, minimum, and maximum, and observe two independently running workers handling separate jobs over overlapping time windows.
 
 | Scenario | Required evidence |
 | --- | --- |
@@ -29,7 +31,19 @@ Each phase closes with the commands run, their exit status, and the actual evide
 
 Use Pytest unit tests for parsing, validation, state guards, retry classification, and fault boundaries, with deterministic clocks and injected failures. Use Pytest integration tests for SDK persistence conditions, HTTP round trips, competing claims, and observable queue behavior across worker processes. For Lambda-specific behavior, exercise the event adapter with representative API Gateway and SQS event fixtures. Clearly label results by runner and emulator profile. Real AWS IAM, scheduler, event mapping, concurrency, and redrive behavior remain separately verifiable after authorization.
 
-Run the unit and integration suites with branch measurement enabled and a fail-under threshold of 80, for example `pytest --cov=nimbus --cov-branch --cov-report=term-missing --cov-fail-under=80` from the future backend environment. Count the domain, application services, and production API, worker, and maintenance adapters. Explicit omissions are limited to local launch and bootstrap glue and generated code. Retain the measured percentage and missing lines in CI output.
+Run the unit and integration suites with branch measurement enabled and a fail-under threshold of 80, for example `pytest --cov=nimbus --cov-branch --cov-report=term-missing --cov-fail-under=80` from the backend environment. Count the domain, application services, and production API, worker, and maintenance adapters. Explicit omissions are limited to local launch and bootstrap glue and generated code. Retain the measured percentage and missing lines in CI output.
+
+### Measured local verification
+
+Completed on December 3, 2026 using Python 3.12.13 and Moto 5.2.6. Both runs used the documented branch-aware 80% threshold.
+
+| Run | Measured result |
+| --- | --- |
+| Pytest against its own local Moto HTTP server | 37 passed in 18.08 seconds, with 94.88% core coverage |
+| Pytest against the Compose-hosted Moto server | 37 passed in 18.78 seconds, with 94.88% core coverage |
+| Compose API demo with two worker containers | 12 distinct jobs accepted and 12 exact aggregate results verified. The workers logged six completions each. A separate oversized POST returned HTTP 413. |
+
+The integration suite confirmed overlapping claims in two worker processes, real emulator visibility timeout and redelivery after a worker process exited, stale-token rejection, and poison-message redrive. Fault-injection tests separately exercised ambiguous dispatch and result writes. These results are local emulator evidence. AWS IAM, event delivery, service quotas, and retention behavior remain to be verified in an approved environment.
 
 ## Phase 3 · Terraform, security, observability, and CI
 

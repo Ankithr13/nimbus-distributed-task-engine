@@ -2,7 +2,7 @@
 
 ## Scope and system boundaries
 
-The first workload, `csv_profile_v1`, produces a small JSON summary of a CSV. One job processes one CSV on one worker. Parallelism comes from independent jobs, which keeps the workload small enough to focus on delivery, persistence, recovery, and measurement.
+`csv_profile_v1` produces a compact profile of a CSV. `csv_aggregate_v1` computes a count, sum, mean, minimum, and maximum for a selected numeric column. One job processes one CSV on one worker. Parallelism comes from independent jobs, which keeps the workload small enough to focus on delivery, persistence, recovery, and measurement.
 
 | Component | Responsibility |
 | --- | --- |
@@ -15,7 +15,7 @@ The first workload, `csv_profile_v1`, produces a small JSON summary of a CSV. On
 | S3 | Store private, immutable input and result objects at application-derived keys. |
 | CloudWatch | Capture structured events, service metrics, and alarms for recovery and cost-sensitive operation. |
 
-Docker Compose will run a Moto server and separate local API, dispatcher, and worker processes. Local adapters use the same application services and Boto3 persistence adapters. Worker pollers use SQS receive/delete calls and honor per-message outcomes. The local profile requires explicit emulator endpoints, dummy credentials, and loopback host ports. An emulator smoke test must cover the required transactions, conditional S3 writes, visibility, and redrive. Any emulator gaps remain identified in the evidence for each scenario. [Moto server mode](https://docs.getmoto.org/en/latest/docs/server_mode.html)
+Docker Compose runs a Moto server and separate local API, dispatcher, and worker processes. The local dispatcher ticks once per second. Compose uses that dispatcher for all publishing by default. An optional inline attempt is available with `NIMBUS_INLINE_DISPATCH=1` when running the local API separately. Local adapters use the same application services and Boto3 persistence adapters. Worker pollers use SQS receive/delete calls and honor per-message outcomes. The local profile requires explicit emulator endpoints, dummy credentials, and loopback host ports. An emulator smoke test must cover the required transactions, conditional S3 writes, visibility, and redrive. Any emulator gaps remain identified in the evidence for each scenario. [Moto server mode](https://docs.getmoto.org/en/latest/docs/server_mode.html)
 
 ## REST API
 
@@ -33,19 +33,25 @@ All routes require `Authorization: Bearer <token>`. In AWS, API Gateway validate
 {"error":{"code":"RESULT_NOT_READY","message":"The job is still processing.","requestId":"request-id"}}
 ```
 
-`Idempotency-Key` is 1–128 ASCII characters from `[A-Za-z0-9._-]`. Limit the JSON body to 512 KiB before parsing and the decoded CSV to 64 KiB of strict UTF-8. Require exactly the `operation` and nonempty `csv` fields. The worker validates CSV content with a strict comma-delimited parser and a required header row. It accepts up to 64 distinct nonblank headers and 10,000 data records, preserves header order, and requires each record to match the header width. A header-only file yields zero counts. Count a cell as nonempty if it contains any non-whitespace character. Malformed CSV or violated content bounds produce `FAILED` with `INVALID_CSV`. The result shape for the example above is:
+`Idempotency-Key` is 1–128 ASCII characters from `[A-Za-z0-9._-]`. Limit the JSON body to 512 KiB before parsing and the decoded CSV to 64 KiB of strict UTF-8. For `csv_profile_v1`, require exactly the `operation` and nonempty `csv` fields. `csv_aggregate_v1` also requires `column`, the exact header of the numeric column. Repeated JSON fields are invalid. The worker validates CSV content with a strict comma-delimited parser and a required header row. It accepts up to 64 distinct nonblank headers and 10,000 data records, preserves header order, and requires each record to match the header width. A header-only file yields zero counts. Count a cell as nonempty if it contains any non-whitespace character. Malformed CSV or violated content bounds produce `FAILED` with `INVALID_CSV`. The result shape for the example above is:
 
 ```json
 {"rowCount":1,"columns":[{"name":"name","nonEmptyCount":1},{"name":"quantity","nonEmptyCount":1}]}
 ```
 
+For example, submit `{"operation":"csv_aggregate_v1","column":"amount","csv":"amount\n2.5\n4\n"}`. For that operation, skip whitespace-only cells in the selected column. Accept decimal literals with up to 18 integral digits and 12 fractional digits, without scientific notation. Nonblank invalid values or a missing header produce `INVALID_CSV`. The result uses a JSON integer count and canonical decimal strings for all numeric aggregates. Sum, minimum and maximum are exact. Mean rounds half-even to at most 12 decimal places. With zero numeric values, sum is `"0"` and mean, minimum, and maximum are `null`.
+
+```json
+{"rowCount":2,"column":"amount","count":2,"sum":"6.5","mean":"3.25","minimum":"2.5","maximum":"4"}
+```
+
 ## DynamoDB and S3 schema
 
-One on-demand DynamoDB table uses string `PK` and `SK`. Persist timestamps used in conditions as integer epoch seconds and convert them at the HTTP boundary. Use an unambiguous canonical encoding for all compound inputs to SHA-256. `ownerHash` hashes issuer and subject, and `keyHash` hashes the idempotency key. The `requestHash` hashes the operation version and exact UTF-8 CSV bytes. The API generates a random UUID for each new submission candidate.
+One on-demand DynamoDB table uses string `PK` and `SK`. Persist timestamps used in conditions as integer epoch seconds and convert them at the HTTP boundary. Use an unambiguous canonical encoding for all compound inputs to SHA-256. `ownerHash` hashes issuer and subject, and `keyHash` hashes the idempotency key. The `requestHash` hashes the operation version, the selected column when supplied, and the SHA-256 of the exact UTF-8 CSV bytes. The API generates a random UUID for each new submission candidate.
 
 | Record | PK | SK | Key attributes |
 | --- | --- | --- | --- |
-| Job | `JOB#<jobId>` | `META` | `ownerHash`, `requestHash`, `operation`, `inputKey`, `inputSha256`, `status`, `attemptCount`, `leaseToken`, `leaseExpiresAt`, `deadlineAt`, `createdAt`, `updatedAt`, terminal timestamps and result or failure metadata, `expiresAt`. |
+| Job | `JOB#<jobId>` | `META` | `ownerHash`, `requestHash`, `operation`, `inputKey`, `inputSha256`, `status`, `attemptCount`, `firstClaimAt`, `leaseToken`, `leaseExpiresAt`, `leaseMode`, `deadlineAt`, `createdAt`, `updatedAt`, terminal timestamps and result or failure metadata, `expiresAt`. |
 | Idempotency | `OWNER#<ownerHash>` | `IDEMP#<keyHash>` | `jobId`, `requestHash`, `expiresAt`. One logical key per owner for 24 hours. |
 | Outbox | `JOB#<jobId>` | `DISPATCH` | `state` (`PENDING`, `SENT`, or `CLOSED`), `nextAttemptAt`, `dispatchToken`, `dispatchLeaseExpiresAt`, `sendAttempts`, `expiresAt`. |
 
@@ -96,7 +102,7 @@ The DLQ is an operator quarantine. A message reaching it does not decide job sta
 
 ## Security, observability, and cost
 
-- Use separate API, maintenance, and worker execution roles. The API accesses required table records, writes the input prefix, reads the result prefix, and sends to the source queue. Maintenance accesses the due index and required table records, sends to the source queue, and reads the result prefix. The worker reads inputs, conditionally puts and reads results, conditionally updates job records, and has only source-queue polling permissions. Scope resource ARNs and CloudWatch log permissions to project resources. Workers and APIs lack DLQ redrive and S3 delete permissions.
+- Use separate API, maintenance, and worker execution roles. The API accesses required table records, writes the input prefix, reads the result prefix, and sends to the source queue. Maintenance accesses the due index and required table records, sends to the source queue, and reads the result prefix. The worker reads inputs, conditionally puts and reads results, conditionally updates job records, and has only source-queue polling permissions. Grant bucket-level `s3:ListBucket` on the dedicated artifact bucket to the worker and maintenance roles so a missing key can be distinguished from denied object access. Scope their object actions to the required prefixes. Scope resource ARNs and CloudWatch log permissions to project resources. Workers and APIs lack DLQ redrive and S3 delete permissions.
 - Block public S3 access, enable service-managed encryption, scope CORS to the configured dashboard origin, and limit API rate and worker concurrency. Keep tokens in memory in the dashboard and out of query strings, logs, fixtures, and Git. Terraform receives issuer, audience, and allowed origins as configuration. Use an existing compatible issuer for AWS verification unless separately approved.
 - Emit structured JSON with request ID, job ID, message ID, attempt number, outcome code, duration, and phase. Keep identifiers out of metric dimensions. Track submission, publish lag and failures, time to first claim, completion, retries, result recovery, backlog, oldest-message age, DLQ depth, and Lambda errors or throttles. Set seven-day log retention and alert on sustained queue age, errors, or DLQ arrivals.
 - Use one region and one short-lived environment. Start with worker maximum concurrency 10, small Lambda memory allocations verified against the workload, DynamoDB on-demand, service-managed encryption, S3 lifecycle, throttled API traffic, and no EC2, NAT gateways, or load balancers. Revisit concurrency, memory, and throttles against the estimated workload before deployment.
