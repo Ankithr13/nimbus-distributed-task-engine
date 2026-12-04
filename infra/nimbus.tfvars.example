@@ -1,0 +1,8 @@
+# Copy to nimbus.auto.tfvars after AWS access is authorized.
+# Keep the real file local. All values here are placeholders.
+expected_account_id = "123456789012"
+region              = "us-east-1"
+deployment          = "nimbus-dev"
+jwt_issuer          = "https://issuer.example.invalid"
+jwt_audience        = "nimbus-api"
+billing_alert_email = "billing@example.invalid"

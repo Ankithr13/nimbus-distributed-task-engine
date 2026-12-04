@@ -1,0 +1,37 @@
+name: Local checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: Backend regression and reliability
+        run: |
+          python -m pip install -c backend/requirements-local.txt -e './backend[test]'
+          cd backend
+          python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
+      - name: Lambda package and offline Terraform checks
+        run: |
+          python -m unittest discover -s infra/tests -p 'test_*.py'
+          python infra/scripts/package.py
+          terraform -chdir=infra fmt -check -recursive
+          terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra validate
+          terraform -chdir=infra test
