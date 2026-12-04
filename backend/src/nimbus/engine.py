@@ -3,23 +3,29 @@ import os
 import random
 import socket
 import time
+from itertools import zip_longest
 from uuid import uuid4
 
 from .domain import (
-    MAX_ATTEMPTS, ApiError, InvalidArtifact, InvalidCSV,
+    MAX_ATTEMPTS, TERMINAL, ApiError, InvalidArtifact, InvalidCSV,
     canonical, input_key, profile_csv, result_key, sha, unavailable,
 )
 from .queue import message_job_id
 from .repository import resolved
-from .storage import INFRA_ERRORS, StorageUnavailable
+from .storage import INFRA_ERRORS, InvalidInputArtifact, StorageUnavailable
 
 LOG = logging.getLogger("nimbus")
 LOG.setLevel(logging.INFO)
 RETRYABLE = (*INFRA_ERRORS, StorageUnavailable, InvalidArtifact)
+RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED"
 
 
 def emit(event, **fields):
     LOG.info(canonical({"event": event, **fields}).decode("ascii"))
+
+
+def elapsed_ms(started):
+    return int((time.monotonic() - started) * 1000)
 
 
 def epoch():
@@ -66,7 +72,7 @@ class Engine:
                 raise
             emit("job_replayed", jobId=winner["jobId"], requestId=request_id)
             return winner
-        emit("job_accepted", jobId=job_id, requestId=request_id)
+        emit("job_accepted", jobId=job_id, requestId=request_id, stateFrom=None, stateTo="ACCEPTED", attempt=0)
         if self.inline_dispatch:
             self.dispatch(job_id)
         return job
@@ -89,75 +95,133 @@ class Engine:
 
     def dispatch(self, job_id):
         token = str(uuid4())
+        trace = {"jobId": job_id, "workerId": self.worker_id}
         try:
             record = self.repo.claim_dispatch(job_id, self.clock(), token, self.dispatch_lease)
             if record is None:
                 return
+            trace["dispatchAttempt"] = int(record["sendAttempts"])
             job = self.repo.job(job_id)
             now = self.clock()
             if resolved(job, now) or job["deadlineAt"] <= now:
-                self.repo.finish_dispatch(job_id, token, now, "CLOSED")
+                if self.repo.finish_dispatch(job_id, token, now, "CLOSED") is not None:
+                    emit("dispatch_closed", **trace, stateFrom="PENDING", stateTo="CLOSED")
                 return
             if record["dispatchLeaseExpiresAt"] <= now:
+                emit("dispatch_uncertain", **trace, errorCode="DISPATCH_LEASE_EXPIRED")
                 return
             try:
                 self.queue.send(job_id)
             except INFRA_ERRORS:
                 now = self.clock()
-                delay = random.randint(1, min(60, 2 ** min(int(record["sendAttempts"]), 6)))
-                self.repo.retry_dispatch(job_id, token, now, min(now + delay, int(job["deadlineAt"])))
-                emit("dispatch_retry", jobId=job_id, sendAttempts=int(record["sendAttempts"]))
+                delay = random.randint(1, min(60, 2 ** min(trace["dispatchAttempt"], 6)))
+                retry_at = min(now + delay, int(job["deadlineAt"]))
+                self.repo.retry_dispatch(job_id, token, now, retry_at)
+                emit("dispatch_retry", **trace, errorCode="QUEUE_SEND_UNCONFIRMED", retryAt=retry_at)
                 return
-            updated = self.repo.finish_dispatch(job_id, token, self.clock(), "SENT")
-            emit("dispatch_sent" if updated else "dispatch_uncertain", jobId=job_id)
+            if self.repo.finish_dispatch(job_id, token, self.clock(), "SENT") is not None:
+                emit("dispatch_sent", **trace, stateFrom="PENDING", stateTo="SENT")
+            else:
+                emit("dispatch_uncertain", **trace, errorCode="DISPATCH_LEASE_EXPIRED")
         except INFRA_ERRORS:
-            emit("dispatch_uncertain", jobId=job_id)
+            emit("dispatch_uncertain", **trace, errorCode="DEPENDENCY_UNAVAILABLE")
 
-    def _finish(self, job, token, *, recovery=False, artifact=None, error=None):
+    def _delivery_disposition(self, job, now, trace):
+        if job is None or job["expiresAt"] <= now:
+            emit("delivery_ignored", **trace, errorCode="JOB_ABSENT_OR_EXPIRED")
+            return True
+        details = {**trace, "state": job["status"], "attempt": int(job["attemptCount"])}
+        if job.get("errorCode") == RETRIES_EXHAUSTED:
+            # Leave all remaining source copies eligible for native SQS redrive.
+            emit("delivery_deferred", **details, errorCode=RETRIES_EXHAUSTED, disposition="redrive")
+            return False
+        if job["status"] in TERMINAL:
+            emit("duplicate_delivery", **details, errorCode="JOB_TERMINAL", disposition="acknowledge")
+            return True
+        if job.get("leaseExpiresAt", 0) > now:
+            emit("duplicate_delivery", **details, errorCode="LEASE_ACTIVE", disposition="retry")
+            return False
+        emit("delivery_deferred", **details, errorCode="NO_ELIGIBLE_CLAIM", disposition="retry")
+        return False
+
+    def _finish(self, job, token, trace, started, *, recovery=False, artifact=None, error=None):
         job_id = job["jobId"]
         updated = self.repo.finish_job(job_id, token, self.clock(), recovery=recovery, artifact=artifact, error=error)
         if updated is not None:
-            emit("job_finished", jobId=job_id, outcome=updated["status"], errorCode=error,
-                 attempt=int(updated["attemptCount"]), workerId=self.worker_id, recovered=recovery,
+            emit("job_finished", **trace, outcome=updated["status"], errorCode=error,
+                 stateFrom=job["status"], stateTo=updated["status"], recovered=recovery,
+                 attempt=int(updated["attemptCount"]), lastFailureCode=updated.get("lastFailureCode"),
+                 processingDurationMs=elapsed_ms(started),
                  durationSeconds=int(updated["finishedAt"] - updated["createdAt"]))
             return True
-        return resolved(self.repo.job(job_id), self.clock())
+        emit("completion_fenced", **trace, attempt=int(job["attemptCount"]), errorCode="OWNERSHIP_LOST")
+        return self._delivery_disposition(self.repo.job(job_id), self.clock(), trace)
 
-    def process_message(self, body, message_id):
-        job_id = message_job_id(body)
-        if job_id is None:
-            emit("invalid_message", messageId=message_id, workerId=self.worker_id)
-            return False
+    def _work(self, job, token, trace, started):
         try:
-            now = self.clock()
-            token = str(uuid4())
-            job = self.repo.claim_job(job_id, now, token, self.work_lease)
-            if job is None:
-                return resolved(self.repo.job(job_id), self.clock())
-            emit("job_claimed", jobId=job_id, messageId=message_id, attempt=int(job["attemptCount"]),
-                 workerId=self.worker_id)
             existing = self.storage.read_result(job)
             if existing is not None:
-                emit("artifact_reused", jobId=job_id, messageId=message_id)
-                return self._finish(job, token, artifact=(result_key(job), existing[1]))
-            try:
+                emit("artifact_reused", **trace, attempt=int(job["attemptCount"]))
+                artifact = (result_key(job), existing[1])
+            else:
                 result = self.processor(self.storage.read_input(job), job["operation"], job.get("column"))
-            except InvalidCSV:
-                return self._finish(job, token, error="INVALID_CSV")
-            fresh = self.repo.job(job_id)
+                fresh = self.repo.job(job["jobId"])
+                now = self.clock()
+                if (resolved(fresh, now) or fresh.get("leaseToken") != token
+                        or fresh["leaseExpiresAt"] <= now or fresh["deadlineAt"] <= now):
+                    return self._delivery_disposition(fresh, now, trace)
+                artifact = self.storage.put_result(job, result)
+        except InvalidCSV:
+            return self._finish(job, token, trace, started, error="INVALID_CSV")
+        except InvalidInputArtifact:
+            return self._finish(job, token, trace, started, error="INPUT_INTEGRITY_ERROR")
+        except InvalidArtifact:
+            return self._finish(job, token, trace, started, error="ARTIFACT_INTEGRITY_ERROR")
+        return self._finish(job, token, trace, started, artifact=artifact)
+
+    def process_message(self, body, message_id, receive_count=None):
+        started = time.monotonic()
+        job_id = message_job_id(body)
+        trace = {"jobId": job_id, "messageId": message_id, "workerId": self.worker_id,
+                 "receiveCount": int(receive_count) if receive_count is not None else None}
+        if job_id is None:
+            emit("invalid_message", **trace, errorCode="INVALID_ENVELOPE", disposition="redrive")
+            return False
+        token = str(uuid4())
+        job = None
+        try:
             now = self.clock()
-            if resolved(fresh, now):
-                return True
-            if (fresh.get("leaseToken") != token or fresh["leaseExpiresAt"] <= now or fresh["deadlineAt"] <= now):
-                return False
-            artifact = self.storage.put_result(job, result)
-            return self._finish(job, token, artifact=artifact)
-        except RETRYABLE:
-            emit("worker_retry", jobId=job_id, messageId=message_id, workerId=self.worker_id)
+            job = self.repo.claim_job(job_id, now, token, self.work_lease)
+            if job is None:
+                return self._delivery_disposition(self.repo.job(job_id), self.clock(), trace)
+            attempt = int(job["attemptCount"])
+            emit("job_claimed", **trace, attempt=attempt, stateFrom="ACCEPTED" if attempt == 1 else "RUNNING",
+                 stateTo="RUNNING")
+            return self._work(job, token, trace, started)
+        except Exception as exc:
+            # Isolate unexpected per-job failures so healthy records can finish the batch.
+            if isinstance(exc, StorageUnavailable):
+                reason = "INPUT_UNAVAILABLE"
+            elif isinstance(exc, INFRA_ERRORS):
+                reason = "DEPENDENCY_UNAVAILABLE"
+            else:
+                reason = "WORKER_ERROR"
+            recorded = False
+            if job is not None:
+                try:
+                    recorded = self.repo.record_retry(job_id, token, self.clock(), reason) is not None
+                except INFRA_ERRORS:
+                    # Keep the message unacknowledged even if the diagnostic write is unavailable.
+                    pass
+            emit("worker_retry", **trace, attempt=int(job["attemptCount"]) if job is not None else None,
+                 errorCode=reason, errorType=type(exc).__name__, diagnosticsPersisted=recorded,
+                 processingDurationMs=elapsed_ms(started))
             return False
 
     def recover(self, job_id):
+        started = time.monotonic()
         token = str(uuid4())
+        trace = {"jobId": job_id, "workerId": self.worker_id}
         try:
             job = self.repo.claim_recovery(job_id, self.clock(), token, self.work_lease)
             if job is None:
@@ -169,24 +233,31 @@ class Engine:
                 try:
                     existing = self.storage.read_result(job)
                 except InvalidArtifact:
-                    self._finish(job, token, recovery=True, error="ARTIFACT_INTEGRITY_ERROR")
+                    self._finish(job, token, trace, started, recovery=True, error="ARTIFACT_INTEGRITY_ERROR")
                     return
                 if existing is not None:
-                    self._finish(job, token, recovery=True, artifact=(result_key(job), existing[1]))
+                    emit("artifact_reused", **trace, attempt=int(job["attemptCount"]))
+                    self._finish(job, token, trace, started, recovery=True, artifact=(result_key(job), existing[1]))
                     return
-                error = "RETRIES_EXHAUSTED" if job["attemptCount"] >= MAX_ATTEMPTS else "JOB_DEADLINE_EXCEEDED"
-            self._finish(job, token, recovery=True, error=error)
-        except RETRYABLE:
-            emit("deadline_recovery_retry", jobId=job_id)
+                error = RETRIES_EXHAUSTED if job["attemptCount"] >= MAX_ATTEMPTS else "JOB_DEADLINE_EXCEEDED"
+            self._finish(job, token, trace, started, recovery=True, error=error)
+        except INFRA_ERRORS:
+            emit("recovery_retry", **trace, errorCode="DEPENDENCY_UNAVAILABLE")
 
     def tick(self):
         now = self.clock()
-        for job_id in self.repo.due("DISPATCH", now):
-            self.dispatch(job_id)
-        for job_id in self.repo.due("DEADLINE", now):
-            self.recover(job_id)
+        for recovery_id, dispatch_id in zip_longest(self.repo.due("DEADLINE", now), self.repo.due("DISPATCH", now)):
+            if recovery_id is not None:
+                self.recover(recovery_id)
+            if dispatch_id is not None:
+                self.dispatch(dispatch_id)
 
     def poll_once(self, count=1, wait=2):
         for item in self.queue.receive(count, wait):
-            if self.process_message(item["Body"], item["MessageId"]):
-                self.queue.acknowledge(item)
+            receive_count = item.get("Attributes", {}).get("ApproximateReceiveCount")
+            if self.process_message(item["Body"], item["MessageId"], receive_count):
+                try:
+                    self.queue.acknowledge(item)
+                except INFRA_ERRORS:
+                    emit("acknowledgement_uncertain", jobId=message_job_id(item["Body"]),
+                         workerId=self.worker_id, messageId=item["MessageId"], errorCode="DEPENDENCY_UNAVAILABLE")

@@ -9,6 +9,10 @@ class StorageUnavailable(Exception):
     pass
 
 
+class InvalidInputArtifact(InvalidArtifact):
+    pass
+
+
 class Storage:
     def __init__(self, client, bucket):
         self.client = client
@@ -51,12 +55,15 @@ class Storage:
             raise InvalidArtifact("Input differs from submitted data.")
 
     def read_input(self, job):
-        item = self._read(job["inputKey"], MAX_CSV)
+        try:
+            item = self._read(job["inputKey"], MAX_CSV)
+        except InvalidArtifact as exc:
+            raise InvalidInputArtifact("Input exceeded its limit.") from exc
         if item is None:
             raise StorageUnavailable("Input unavailable.")
         data, metadata = item
         if sha(data) != job["inputSha256"] or metadata.get("sha256") != job["inputSha256"]:
-            raise InvalidArtifact("Input checksum mismatch.")
+            raise InvalidInputArtifact("Input checksum mismatch.")
         return data
 
     def read_result(self, job):

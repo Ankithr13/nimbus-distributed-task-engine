@@ -5,6 +5,9 @@ from .domain import DAY, MAX_ATTEMPTS, TERMINAL, input_key, sha
 
 INDEX = "DueIndex"
 SHARDS = 4
+LEASE_AVAILABLE = "(attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt<=:now)"
+RECOVERY_DUE = "(deadlineAt<=:now OR (#status=:running AND attemptCount>=:max))"
+LEASE_FENCE = "leaseToken=:token AND leaseMode=:mode AND leaseExpiresAt>:now AND expiresAt>:now"
 _serializer = TypeSerializer()
 _deserializer = TypeDeserializer()
 
@@ -128,15 +131,30 @@ class Repository:
         )
 
     def claim_job(self, job_id, now, token, lease):
+        until = now + lease
+        assignments = ("#status=:running, updatedAt=:now, leaseToken=:token, leaseExpiresAt=:until, "
+                       "leaseMode=:work, firstClaimAt=if_not_exists(firstClaimAt, :now)")
+        eligible = ("expiresAt>:now AND deadlineAt>:now AND (#status=:accepted OR #status=:running) "
+                    f"AND {LEASE_AVAILABLE}")
+        values = {":running": "RUNNING", ":accepted": "ACCEPTED", ":now": now, ":token": token,
+                  ":until": until, ":work": "WORK", ":one": 1, ":last": MAX_ATTEMPTS - 1}
+        names = {"#status": "status"}
+        key = _key(job_id)
+        claimed = self._update(key, f"SET {assignments} ADD attemptCount :one",
+                               f"{eligible} AND attemptCount<:last", values, names)
+        if claimed is not None:
+            return claimed
+        # A hard crash on the final claim must leave a due row without a second write.
+        return self._update(key, f"SET {assignments}, dueSk=:due ADD attemptCount :one",
+                            f"{eligible} AND attemptCount=:last",
+                            {**values, ":due": _sort(until, job_id)}, names)
+
+    def record_retry(self, job_id, token, now, reason):
         return self._update(
             _key(job_id),
-            "SET #status=:running, updatedAt=:now, leaseToken=:token, leaseExpiresAt=:until, leaseMode=:work, "
-            "firstClaimAt=if_not_exists(firstClaimAt, :now) ADD attemptCount :one",
-            "expiresAt>:now AND deadlineAt>:now AND attemptCount<:max "
-            "AND (#status=:accepted OR #status=:running) "
-            "AND (attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt<=:now)",
-            {":running": "RUNNING", ":accepted": "ACCEPTED", ":now": now, ":token": token,
-             ":until": now + lease, ":work": "WORK", ":one": 1, ":max": MAX_ATTEMPTS},
+            "SET lastFailureCode=:reason, lastFailureAt=:now, lastFailureAttempt=attemptCount, updatedAt=:now",
+            f"{LEASE_FENCE} AND #status=:running AND deadlineAt>:now",
+            {":token": token, ":mode": "WORK", ":now": now, ":reason": reason, ":running": "RUNNING"},
             {"#status": "status"},
         )
 
@@ -145,10 +163,11 @@ class Repository:
         return self._update(
             _key(job_id),
             "SET leaseToken=:token, leaseExpiresAt=:until, leaseMode=:recovery, dueSk=:due",
-            "expiresAt>:now AND deadlineAt<=:now AND (#status=:accepted OR #status=:running) "
-            "AND (attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt<=:now)",
+            f"expiresAt>:now AND (#status=:accepted OR #status=:running) AND {RECOVERY_DUE} "
+            f"AND {LEASE_AVAILABLE}",
             {":recovery": "RECOVERY", ":running": "RUNNING", ":accepted": "ACCEPTED", ":now": now,
-             ":token": token, ":until": until, ":due": _sort(until, job_id)}, {"#status": "status"},
+             ":max": MAX_ATTEMPTS, ":token": token, ":until": until, ":due": _sort(until, job_id)},
+            {"#status": "status"},
         )
 
     def finish_job(self, job_id, token, now, *, recovery=False, artifact=None, error=None):
@@ -156,13 +175,15 @@ class Repository:
             raise ValueError("Provide exactly one outcome.")
         mode = "RECOVERY" if recovery else "WORK"
         state = "SUCCEEDED" if artifact is not None else "FAILED"
-        condition = "leaseToken=:token AND leaseMode=:mode AND leaseExpiresAt>:now AND expiresAt>:now"
         values = {":token": token, ":mode": mode, ":now": now, ":state": state, ":running": "RUNNING"}
+        states = "#status=:running"
         if recovery and error is not None:
-            condition += " AND (#status=:running OR #status=:accepted) AND deadlineAt<=:now"
+            states = "(#status=:running OR #status=:accepted)"
             values[":accepted"] = "ACCEPTED"
-        else:
-            condition += " AND #status=:running AND deadlineAt" + ("<=:now" if recovery else ">:now")
+        if recovery:
+            values[":max"] = MAX_ATTEMPTS
+        eligibility = RECOVERY_DUE if recovery else "deadlineAt>:now"
+        condition = f"{LEASE_FENCE} AND {states} AND {eligibility}"
         assignments = "#status=:state, updatedAt=:now, finishedAt=:now"
         if artifact is None:
             assignments += ", errorCode=:error"

@@ -89,6 +89,10 @@ def gateway_request(engine, event):
 
 
 def sqs_batch(engine, event):
-    failures = [{"itemIdentifier": record["messageId"]} for record in event["Records"]
-                if not engine.process_message(record["body"], record["messageId"])]
+    failures = []
+    for record in event["Records"]:
+        message_id = record["messageId"]
+        receive_count = record.get("attributes", {}).get("ApproximateReceiveCount")
+        if not engine.process_message(record["body"], message_id, receive_count):
+            failures.append({"itemIdentifier": message_id})
     return {"batchItemFailures": failures}
