@@ -2,7 +2,7 @@
 
 Nimbus accepts CSV jobs over a REST API, processes them asynchronously, and exposes job status and results. The local engine uses real Boto3 requests against Docker-hosted Moto for DynamoDB, SQS Standard and its dead-letter queue, and S3.
 
-**Current phase** · Local core processing and fault tolerance are implemented and verified under Moto. Terraform, deployed AWS verification, frontend, GitHub Actions, and load benchmarks are later phases.
+**Current phase** · AWS infrastructure and operator scripts are prepared and locally validated. Real AWS planning and deployment await approval. The application and fault recovery are verified under Moto.
 
 ## Local quickstart
 
@@ -94,12 +94,14 @@ backend/
   scripts/demo.py
 Dockerfile
 compose.yaml
+infra/                  # Terraform, operator scripts, and offline contract tests
+.github/workflows/      # Credential-free local checks
 ~~~
 
-See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios. The planned `infra/`, `frontend/`, `benchmarks/`, and `.github/workflows/` directories belong to later phases.
+See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios. The planned frontend and benchmark suites belong to later phases.
 
 ## AWS scope and cost
 
 The local tests exercise emulator behavior. The intended future GitHub repository is `Ankithr13/nimbus-distributed-task-engine`. Real AWS IAM, API Gateway authorizer configuration, EventBridge scheduling, Lambda event source mappings, retention enforcement, and cloud quotas need AWS verification. The project targets under $5 of AWS spend and caps planned spend at $10. Deployment and creation of billable resources require explicit approval. See the [cost and teardown design](docs/architecture.md#security-observability-and-cost).
 
-Later phases need Terraform for local infrastructure checks, a supported Node LTS release for Vite, and Locust for benchmarking. An authorized AWS run also needs an approved account and region, AWS tooling, and a compatible JWT issuer. [Node.js release schedule](https://nodejs.org/en/about/previous-releases) · [Vite prerequisites](https://vite.dev/guide/)
+Use the [AWS deployment runbook](docs/aws-deployment.md) for packaging, credential-free Terraform checks, sign-in, plan approval, smoke tests, and cleanup. The [IAM guide](docs/aws-security.md) describes deployment permissions, and the [cost estimate](docs/aws-cost.md) sets the verification envelope.

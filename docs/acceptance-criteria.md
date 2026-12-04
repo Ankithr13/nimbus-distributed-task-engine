@@ -80,6 +80,20 @@ The full suite exercised 27 unit cases and 22 emulator integration cases. All ei
 - GitHub Actions runs backend unit and integration checks, coverage, and Terraform validation without AWS credentials. Add a frontend build check in Phase 5. Preserve logged commands and results from the local equivalent while the repository remains unpublished.
 - Document a region-specific usage-based estimate, projected spend cutoff, deployment approval gate, and teardown instructions with named resource checks. Any authorized AWS run records resources created and verifies cleanup at the end.
 
+### Phase 4 measured verification
+
+Run on December 4, 2026 with Python 3.12.13, Moto 5.2.6, Terraform 1.17.3, and AWS provider 6.75.0.
+
+| Local check | Observed result |
+| --- | --- |
+| Phase 3 baseline at `011cabd` | 49 passed in 27.46 seconds at 94.59% branch-aware core coverage |
+| Final backend suite | 56 passed in 25.75 seconds at 94.66% branch-aware core coverage |
+| Lambda artifact | Two builds produced the same SHA-256, `f1c54667755e3c177ee66ff980b13a2cf08a5f37ff1e58e9a7b36e82c2be63f0`. Archive integrity and imports for all three handlers passed. ZIP size was 15,575,785 bytes. |
+| Terraform | Recursive format check, read-only provider lock initialization, and validation passed. Two mocked plan tests passed. |
+| Operator scripts | Six offline tests passed for saved-plan and artifact guards, pause scope, bucket cleanup, and smoke-result checks. |
+
+The AWS CLI was absent from the local PATH. Real account access, the Terraform plan, deployment, AWS service verification, and actual AWS costs are pending. See the [deployment readiness checklist](aws-deployment.md#deployment-readiness-checklist).
+
 ## Phase 5 · Dashboard
 
 - The Vite build passes. A user can select a supported CSV, submit it under a generated idempotency key, and retry the same submission after an ambiguous response using that key.

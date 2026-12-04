@@ -1,6 +1,6 @@
 # Nimbus roadmap
 
-The updated plan totals **14 hours**, including the separate two-hour reliability phase. Spend any flexibility for Phase 3 on correctness and reproducible verification. AWS deployment and live load testing require separate approval and have no dependency on the local deliverable.
+The updated plan totals **14 hours**, including the separate two-hour reliability phase. Spend any flexibility for Phase 3 on correctness and reproducible verification. Phase 4 first delivers credential-free deployment preparation. Real AWS planning, deployment, and live load testing require the relevant approval.
 
 | Phase | Budget | Work and rationale | Standalone exit check |
 | --- | ---: | --- | --- |
