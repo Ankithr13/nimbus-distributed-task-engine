@@ -1,0 +1,56 @@
+x-runtime: &runtime
+  image: nimbus-local:dev
+  build: .
+  environment:
+    NIMBUS_ENDPOINT: http://moto:5000
+    NIMBUS_PREFIX: nimbus-local
+
+services:
+  moto:
+    <<: *runtime
+    command: ["moto_server", "-H", "0.0.0.0", "-p", "5000"]
+    environment:
+      S3_IGNORE_SUBDOMAIN_BUCKETNAME: "true"
+      MOTO_DISABLE_GLOBAL_CORS: "true"
+    ports:
+      - "127.0.0.1:${NIMBUS_MOTO_PORT:-5000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  bootstrap:
+    <<: *runtime
+    command: ["python", "-m", "nimbus.local", "bootstrap"]
+    depends_on:
+      moto:
+        condition: service_healthy
+  api:
+    <<: *runtime
+    command: ["python", "-m", "nimbus.local", "api", "--host", "0.0.0.0"]
+    environment:
+      NIMBUS_ENDPOINT: http://moto:5000
+      NIMBUS_PREFIX: nimbus-local
+      NIMBUS_LOCAL_TOKEN: ${NIMBUS_LOCAL_TOKEN:-}
+    ports:
+      - "127.0.0.1:${NIMBUS_HTTP_PORT:-8765}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+  dispatcher:
+    <<: *runtime
+    command: ["python", "-m", "nimbus.local", "dispatcher"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+  worker:
+    <<: *runtime
+    command: ["python", "-m", "nimbus.local", "worker"]
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully

@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!backend/
+!backend/pyproject.toml
+!backend/requirements-local.txt
+!backend/src/
+!backend/src/**
+backend/src/**/__pycache__/
+backend/src/**/*.pyc
+backend/src/*.egg-info/
