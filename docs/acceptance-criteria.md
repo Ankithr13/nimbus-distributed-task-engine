@@ -5,7 +5,7 @@ Each phase closes with the commands run, their exit status, and the actual evide
 ## Phase 0 · Foundation
 
 - The five requested Markdown files open with valid relative links and describe the local environment, repository layout, REST contract, DynamoDB key design, state guards, known failure windows, and phased verification.
-- Time estimates sum to 12.5 hours with up to 1.5 hours of contingency. Cloud authorization, cost targets, and local Git workflow are explicit.
+- The foundation plan recorded a 12.5-hour baseline with up to 1.5 hours of contingency. Cloud authorization, cost targets, and local Git workflow are explicit.
 
 ## Phase 1 · Local vertical slice
 
@@ -45,20 +45,47 @@ Completed on December 3, 2026 using Python 3.12.13 and Moto 5.2.6. Both runs use
 
 The integration suite confirmed overlapping claims in two worker processes, real emulator visibility timeout and redelivery after a worker process exited, stale-token rejection, and poison-message redrive. Fault-injection tests separately exercised ambiguous dispatch and result writes. These results are local emulator evidence. AWS IAM, event delivery, service quotas, and retention behavior remain to be verified in an approved environment.
 
-## Phase 3 · Terraform, security, observability, and CI
+## Phase 3 · Fault tolerance and distributed reliability
+
+| Failure scenario | Acceptance check |
+| --- | --- |
+| Duplicate SQS delivery and competing claim | Hold one live attempt and deliver a distinct duplicate to a separate worker instance. Assert one owner, one immutable result, and unchanged result and status after replay. |
+| Expired work and fencing | Abruptly exit a worker after its claim and observe SQS visibility and redelivery. Reject the old worker's success, failure, and retry diagnostic writes while a replacement lease is live. |
+| Transient or unexpected processing failure | Return only the failed batch record. Complete its healthy neighbor, retain the failing attempt reason, and finish the failed record on later delivery. |
+| Exhausted job and native redrive | Observe five work claims, terminal `RETRIES_EXHAUSTED` after lease expiry and before the original job deadline, and the corresponding source message in the DLQ. Redrive a later duplicate without another work attempt. Verify a DLQ copy cannot fail a live attempt. |
+| Dispatcher exit before publish | Abruptly exit after taking the outbox lease. Recover the durable intent and finish the accepted job without resubmission. Keep the existing transaction replay and duplicate-publication checks. |
+| S3 write succeeds but completion fails | Reuse the checksum-verified artifact on a later claim or after the final lease expires. Keep one result key and the original attempt count during post-exhaustion recovery. |
+| Uncertain acknowledgement and integrity checks | Process a sibling even if a receipt cannot be deleted. On replay, preserve the committed result. Reject mutations to accepted input or parameters and exclude corrupt artifacts from successful results. |
+
+### Phase 3 measured verification
+
+Run on December 4, 2026 with Python 3.12.13 and Moto 5.2.6.
+
+| Run | Result | Branch-aware core coverage |
+| --- | --- | --- |
+| Phase 2 baseline at `8588c6b`, Pytest-started Moto | 37 passed in 28.34 seconds | 94.88% |
+| Phase 3 full suite, Pytest-started Moto | 49 passed in 43.79 seconds | 94.59% |
+| Phase 3 full suite, Docker-hosted Moto | 49 passed in 42.74 seconds | 94.59% |
+| Standalone unit tests | 27 passed in 0.78 seconds | — |
+| New fault-injection cases, Pytest-started Moto | 12 passed in 9.00 seconds | — |
+| Rebuilt Compose stack, two worker containers | 12 distinct jobs accepted and all 12 expected CSV results verified, with six completions per worker | — |
+
+The full suite exercised 27 unit cases and 22 emulator integration cases. All eight Phase 3 scenario groups passed. The worker-crash regression waits for Moto's visibility timeout. Other cases advance the application clock or explicitly reset a test receipt's visibility to make crash windows reproducible. AWS Standard-queue behavior, Lambda poller scaling and throttling, GSI propagation, and service retention require AWS verification. See the [reproduction commands](../README.md#tests).
+
+## Phase 4 · Terraform, security, observability, and CI
 
 - A clean local checkout can reproduce Lambda artifacts and pass Terraform formatting and validation with pinned providers and a committed provider lock file. No apply runs in CI. A real cloud plan or smoke test is recorded separately when authorized.
 - Verify every API route requires authenticated identity and route scope in AWS configuration. Cross-owner reads fail in the application tests. Review role actions and resource ARNs against architecture, including source queue polling, S3 prefix boundaries, and maintenance index reads.
 - Document and check partial batch configuration, visibility and lease settings, redrive limits, S3 privacy and lifecycle, CloudWatch retention and alarms, and API and worker throttling. Sample structured test logs contain IDs, durations, and stable outcomes without credentials or CSV contents.
-- GitHub Actions runs backend unit and integration checks, coverage, and Terraform validation without AWS credentials. Add a frontend build check in Phase 4. Preserve logged commands and results from the local equivalent while the repository remains unpublished.
+- GitHub Actions runs backend unit and integration checks, coverage, and Terraform validation without AWS credentials. Add a frontend build check in Phase 5. Preserve logged commands and results from the local equivalent while the repository remains unpublished.
 - Document a region-specific usage-based estimate, projected spend cutoff, deployment approval gate, and teardown instructions with named resource checks. Any authorized AWS run records resources created and verifies cleanup at the end.
 
-## Phase 4 · Dashboard
+## Phase 5 · Dashboard
 
 - The Vite build passes. A user can select a supported CSV, submit it under a generated idempotency key, and retry the same submission after an ambiguous response using that key.
 - The job view exposes the current lifecycle status and the returned summary or a stable failure code. Polling stops on terminal status or navigation away. Credentials stay in memory and out of URLs and browser persistence.
 
-## Phase 5 · Performance and recovery evidence
+## Phase 6 · Performance and recovery evidence
 
 - Run a repeatable Locust baseline against a clean local environment using **50 concurrent simulated clients** and **10,000 distinct submissions**. Use a fixed data seed, report the CSV shape and bytes, and submit one logical job per client at a time. Reuse a key when retrying the same logical submission. Use a fixed documented polling interval, record request rate and test timeout, and capture the configured and observed concurrency. Separate warm-up from the measured run.
 - Record accepted jobs/sec during the submission window and successful completions/sec from first measured submission through the last terminal observation or run timeout. Report p50, p95, and p99 for the submit API and for client-observed time from first submit attempt to terminal status. Record server-side queue delay from acceptance to first claim independently of polling. Identify the latency sample populations and account for timeouts, API errors, failed jobs, and incomplete work separately. Include status/result request counts and response times so polling and read load can be reproduced.

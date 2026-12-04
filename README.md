@@ -2,7 +2,7 @@
 
 Nimbus accepts CSV jobs over a REST API, processes them asynchronously, and exposes job status and results. The local engine uses real Boto3 requests against Docker-hosted Moto for DynamoDB, SQS Standard and its dead-letter queue, and S3.
 
-**Current phase** · The local core processing engine is implemented. Terraform, deployed AWS verification, frontend, GitHub Actions, and load benchmarks are later phases.
+**Current phase** · Local core processing and fault tolerance are implemented and verified under Moto. Terraform, deployed AWS verification, frontend, GitHub Actions, and load benchmarks are later phases.
 
 ## Local quickstart
 
@@ -48,13 +48,23 @@ done
 
 The first status read can show `ACCEPTED` or `RUNNING`. The loop waits for success before fetching the result. A repeated submission uses the same idempotency key and exact payload to retrieve the original job ID.
 
+## How jobs recover
+
+- On submission, DynamoDB records the job and a promise to publish it in one transaction. The dispatcher can pick up that promise after a process crashes. Repeated publication is safe.
+- A worker gets a time-limited lease with a unique token. The token is checked when it records a retry or finishes the job. If the worker stops responding, a later delivery can take over when the lease expires.
+- Workers save results at an immutable S3 key derived from the job ID. When a worker dies after writing a result, a later worker or the recovery sweep can verify and reuse it. A single job can still execute more than once.
+- SQS uses its visibility timeout to pace delivery retries. Nimbus caps a job at five work claims. The final claim schedules recovery in the same DynamoDB update. When the lease expires, recovery can publish a verified result or record `RETRIES_EXHAUSTED`. SQS can move exhausted deliveries to a dead-letter queue where they remain available for diagnosis.
+- Use `jobId` to follow a trace across API, dispatcher, and worker logs. Retry and completion logs include the attempt, failure code when applicable, and observed processing duration. The job record retains the last failure that its lease owner could record.
+
 ## Tests
 
-Run unit and integration tests using a real local Moto HTTP server launched by Pytest. The suite checks persistence conditions, lost responses, worker crash recovery, DLQ redrive, and two worker processes overlapping on independent jobs.
+Unit tests cover CSV calculations, request validation, and artifact checks. Integration tests use a local Moto HTTP server launched by Pytest and exercise real SDK calls. They cover duplicate and concurrent work, lost acknowledgements, worker and dispatcher crashes, partial batch isolation, final-claim recovery, and DLQ redrive.
 
 ~~~sh
 (cd backend && ../.venv/bin/python -m pytest -q --cov --cov-report=term-missing --cov-fail-under=80)
 ~~~
+
+For the new fault-injection cases alone, run `(cd backend && ../.venv/bin/python -m pytest -q tests/integration/test_reliability.py)`. Recorded baseline, final coverage, and scenario evidence are in the [Phase 3 acceptance record](docs/acceptance-criteria.md#phase-3--fault-tolerance-and-distributed-reliability).
 
 To test the same suite against the running Docker-hosted Moto server, set an explicit endpoint. The tests use isolated resource names and remove their fixtures afterward.
 
