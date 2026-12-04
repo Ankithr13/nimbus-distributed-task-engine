@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nimbus-task-engine"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["boto3==1.42.97"]
+
+[project.optional-dependencies]
+test = ["pytest==8.4.2", "pytest-cov==7.0.0", "moto[server]==5.2.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.coverage.run]
+branch = true
+source = ["nimbus"]
+omit = ["*/nimbus/local.py", "*/nimbus/emulator.py"]
