@@ -88,10 +88,13 @@ def gateway_request(engine, event):
     return {"statusCode": code, "headers": out_headers, "body": canonical(out_body).decode("ascii")}
 
 
-def sqs_batch(engine, event):
+def sqs_batch(engine, event, *, has_time=None):
     failures = []
     for record in event["Records"]:
         message_id = record["messageId"]
+        if has_time is not None and not has_time():
+            failures.append({"itemIdentifier": message_id})
+            continue
         receive_count = record.get("attributes", {}).get("ApproximateReceiveCount")
         if not engine.process_message(record["body"], message_id, receive_count):
             failures.append({"itemIdentifier": message_id})

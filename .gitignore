@@ -16,3 +16,8 @@ dist/
 .terraform/
 *.tfstate*
 *.tfplan
+*.tfplan.json
+*.tfvars
+*.tfvars.json
+terraform.rc
+.terraformrc

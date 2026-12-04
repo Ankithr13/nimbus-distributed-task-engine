@@ -197,12 +197,15 @@ class Repository:
             condition, values, {"#status": "status"},
         )
 
-    def due(self, kind, now, per_shard=25):
-        for shard in range(SHARDS):
+    def due(self, kind, now, per_shard=25, *, start_shard=0, has_time=None):
+        for offset in range(SHARDS):
+            shard = (start_shard + offset) % SHARDS
             values = _encode({":partition": _partition(kind, shard), ":before": _sort(now, "~")})
             options = {}
             remaining = per_shard
             while remaining:
+                if has_time is not None and not has_time():
+                    return
                 response = self.client.query(
                     TableName=self.table, IndexName=INDEX, Limit=remaining,
                     KeyConditionExpression="duePk=:partition AND dueSk<=:before",

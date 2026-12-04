@@ -244,13 +244,28 @@ class Engine:
         except INFRA_ERRORS:
             emit("recovery_retry", **trace, errorCode="DEPENDENCY_UNAVAILABLE")
 
-    def tick(self):
+    def tick(self, *, has_time=None, start_shard=0):
         now = self.clock()
-        for recovery_id, dispatch_id in zip_longest(self.repo.due("DEADLINE", now), self.repo.due("DISPATCH", now)):
-            if recovery_id is not None:
-                self.recover(recovery_id)
-            if dispatch_id is not None:
-                self.dispatch(dispatch_id)
+        recoveries = self.repo.due("DEADLINE", now, start_shard=start_shard, has_time=has_time)
+        dispatches = self.repo.due("DISPATCH", now, start_shard=start_shard, has_time=has_time)
+        pending = zip_longest(recoveries, dispatches)
+        counts = {"recoveries": 0, "dispatches": 0, "deferred": False}
+        while has_time is None or has_time():
+            recovery_id, dispatch_id = next(pending, (None, None))
+            if recovery_id is None and dispatch_id is None:
+                counts["deferred"] = has_time is not None and not has_time()
+                return counts
+            for job_id, action, key in ((recovery_id, self.recover, "recoveries"),
+                                        (dispatch_id, self.dispatch, "dispatches")):
+                if job_id is None:
+                    continue
+                if has_time is not None and not has_time():
+                    counts["deferred"] = True
+                    return counts
+                action(job_id)
+                counts[key] += 1
+        counts["deferred"] = True
+        return counts
 
     def poll_once(self, count=1, wait=2):
         for item in self.queue.receive(count, wait):
