@@ -97,7 +97,20 @@ The AWS CLI was absent from the local PATH. Real account access, the Terraform p
 ## Phase 5 · Dashboard
 
 - The Vite build passes. A user can select a supported CSV, submit it under a generated idempotency key, and retry the same submission after an ambiguous response using that key.
-- The job view exposes the current lifecycle status and the returned summary or a stable failure code. Polling stops on terminal status or navigation away. Credentials stay in memory and out of URLs and browser persistence.
+- The job view exposes the current lifecycle status, recorded attempts and retry diagnostics, and a downloadable summary or a stable failure code. Polling stops on terminal status or navigation away. Credentials stay in memory and out of URLs and browser persistence.
+- History supports exact job ID lookup, status filtering, and owner-scoped, bounded pagination. The overview reports the sample size and time window. Monitoring uses actual queue attributes and represents missing observations separately from zero.
+
+### Local verification · 2026-12-04
+
+| Check | Observed result |
+| --- | --- |
+| Backend unit and Moto integration suite | 59 passed in 27.40 seconds, with 94.89% core coverage. |
+| Frontend build and lint | Passed with Node 24.11.1. The build includes TypeScript checking. |
+| Playwright with local Chrome and Moto | 4 passed. Covered authentication, CSV validation and submission, asynchronous polling, exact result download, retry and failure display, history filtering and pagination, queue observations, and a narrow viewport. |
+| Docker Compose smoke test with two workers | 12 jobs accepted, 12 exact results verified, and all 12 shown in owner history. Unauthenticated history returned 401. The work queue and DLQ each reported zero visible messages at the final observation. |
+| Terraform | Format and validation passed. All 3 mocked infrastructure tests passed. |
+
+An overlapping run returned a transient 503 in one backend test and hit a Docker health check timeout. Each check passed when rerun independently. The AWS browser integration remains pending deployment approval and cloud verification.
 
 ## Phase 6 · Performance and recovery evidence
 

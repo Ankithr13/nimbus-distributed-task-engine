@@ -2,7 +2,7 @@
 
 ## Request and data boundaries
 
-API Gateway terminates HTTPS and authenticates all three job routes with an existing JWT issuer. Submission requires `jobs:write`. Status and result require `jobs:read`. The issuer must publish compatible RSA signing keys and issue access tokens carrying the configured audience and scopes. The application derives ownership from issuer and subject. It uses consistent DynamoDB reads and responds with HTTP 404 for cross-owner lookups. API and Lambda logs omit tokens and payloads. [HTTP API JWT authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)
+API Gateway terminates HTTPS and authenticates each dashboard and job route with an existing JWT issuer. Submission requires `jobs:write`. History, status and result require `jobs:read`. Stack-wide queue monitoring requires `jobs:monitor`. The issuer must publish compatible RSA signing keys and issue access tokens carrying the configured audience and scopes. The application derives ownership from issuer and subject. It uses consistent DynamoDB reads and responds with HTTP 404 for cross-owner lookups. API and Lambda logs omit tokens and payloads. [HTTP API JWT authorization](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)
 
 S3 uses Bucket Owner Enforced ownership, all public access blocks, SSE-S3, and a TLS-only policy. The bucket policy requires `If-None-Match: *` for input and result writes. The runtime grants no S3 deletion. DynamoDB and SQS use service-owned encryption. Credentials come from AWS-managed execution roles. Terraform stores local configuration, state, and plan artifacts in ignored locations. Access to those files should match access to the deployment. [S3 conditional write enforcement](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
 
@@ -12,11 +12,11 @@ Nimbus accepts up to 512 KiB of JSON and 64 KiB of decoded CSV. The worker check
 
 | Principal | Allowed access |
 | --- | --- |
-| API Lambda | Get owned job/idempotency records through the application, write acceptance transaction puts, read input or result keys, create input keys, and write its own log streams. |
+| API Lambda | Get owned job/idempotency records through the application, query the owner index, write acceptance transaction puts, read input or result keys, create input keys, read source and DLQ attributes, and write its own log streams. |
 | Dispatcher Lambda | Query the table and its exact due index, read or update `JOB#` rows, send to the source queue, read results for recovery, and write its own log streams. |
 | Worker Lambda | Read or update `JOB#` rows, receive and delete source messages and read source queue attributes, read inputs and results, create results, and write its own log streams. |
 | EventBridge Scheduler | Invoke only the dispatcher function. Its trust is scoped to the approved account and the named schedule group. |
-| API Gateway | Invoke the API function from the three job integrations in the default stage. |
+| API Gateway | Invoke the API function from the authenticated route integrations in the default stage. |
 
 AWS requires bucket-level `s3:ListBucket` for the worker and dispatcher to reliably distinguish a missing result key from a denied request. They have it only on the dedicated bucket. Object operations remain scoped to the consumed prefixes. Both table and exact index ARNs are named for dispatcher queries. DynamoDB authorizes the acceptance transaction using the item actions, and the API role’s `PutItem` grant is limited to `TransactWriteItems`. Allow-policy wildcards scope variable object keys, DynamoDB job partition keys and log stream names. The bucket policy’s TLS deny applies to all S3 operations on this bucket. [DynamoDB transactional IAM evaluation](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/specifying-conditions.html) · [Scheduler confused-deputy protection](https://docs.aws.amazon.com/scheduler/latest/UserGuide/cross-service-confused-deputy-prevention.html)
 

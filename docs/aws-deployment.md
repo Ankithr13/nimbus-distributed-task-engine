@@ -24,13 +24,13 @@ flowchart LR
 | --- | --- |
 | HTTP API | API Gateway HTTPS default stage, existing OIDC JWT issuer, read/write route scopes, and default throttles of 5 requests per second and burst 10 per route. |
 | Lambda | Three ARM64 Python 3.12 functions with 256 MiB each. API, dispatcher, and worker timeouts are 15, 40, and 30 seconds. Reserved concurrency is 5, 1, and 5, respectively. |
-| DynamoDB | On-demand table, existing composite key, key-only sparse DueIndex, and TTL on `expiresAt`. |
+| DynamoDB | On-demand table, existing composite key, sparse DueIndex and OwnerJobsIndex, and TTL on `expiresAt`. |
 | Work queue and DLQ | SQS Standard, service-managed encryption, 180-second visibility, five receives before redrive, one-day source and four-day DLQ retention. The worker event mapping caps concurrency at five, handles up to five records with zero configured batch window, and reports record-level failures. |
 | Dispatcher | EventBridge Scheduler uses a dedicated schedule group and role. A rate of one minute drives outbox dispatch and job recovery. One short target-delivery retry is configured. A later tick rechecks the same durable state if a tick is lost. |
 | Artifacts | One private SSE-S3 bucket, create-only writes under the two versioned prefixes, eight-day object expiry, and one-day abort of incomplete multipart uploads. |
 | Observability | Seven-day Lambda and gateway logs, one dashboard, six standard operational alarms, three application metric series, and a notifications-only $10 monthly budget with actual thresholds at $1, $5, and $10. |
 
-The API writes the input and commits the job and outbox transaction before returning HTTP 202. It has no direct queue responsibility in AWS. The first publish normally waits for the next scheduler tick, so allow roughly one minute plus service delay at low load. Dispatcher and worker admit new work only while their invocation has enough time left. A truncated sweep revisits unstarted records on later invocations. The start shard rotates across minutes. The worker returns unstarted records as batch failures so SQS can redeliver them.
+The API writes the input and commits the job and outbox transaction before returning HTTP 202. Its queue access is restricted to reading attributes for monitoring. The first publish normally waits for the next scheduler tick, so allow roughly one minute plus service delay at low load. Dispatcher and worker admit new work only while their invocation has enough time left. A truncated sweep revisits unstarted records on later invocations. The start shard rotates across minutes. The worker returns unstarted records as batch failures so SQS can redeliver them.
 
 The DLQ retains physical deliveries for diagnosis. The scheduled sweep uses conditional DynamoDB claims to complete an existing artifact or resolve exhausted and overdue jobs, even when their source deliveries have already entered the DLQ. Real queue delivery and maintenance timing must be verified during the approved AWS smoke window. [SQS event mapping configuration](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html)
 
@@ -74,7 +74,7 @@ aws sts get-caller-identity --profile "$AWS_PROFILE" --region "$NIMBUS_AWS_REGIO
 cp -n infra/nimbus.tfvars.example infra/nimbus.auto.tfvars
 ~~~
 
-3. Edit `infra/nimbus.auto.tfvars` locally. Use the approved account and region, a unique deployment prefix, an existing API Gateway-compatible OIDC issuer and audience, and an approved billing email. The app issuer is separate from the AWS SSO profile. The issuer must grant `jobs:write` and `jobs:read` to the intended smoke identity.
+3. Edit `infra/nimbus.auto.tfvars` locally. Use the approved account and region, a unique deployment prefix, an existing API Gateway-compatible OIDC issuer and audience, and an approved billing email. The app issuer is separate from the AWS SSO profile. The issuer must grant `jobs:write` and `jobs:read` to the intended smoke identity. Grant `jobs:monitor` to identities that can view stack-wide queue attributes. Set exact `dashboard_origins` for the browser console.
 4. Approve **read-only AWS account access and a Terraform plan** for the selected account, profile, and region. The script checks the caller and available Lambda concurrency before the first plan. Nimbus requests 11 reserved executions, and AWS requires 100 unreserved executions to remain available. Resolve any quota shortfall with the account owner before approving deployment. Read the [IAM prerequisites](aws-security.md#deployer-and-operator-permissions) and [cost estimate](aws-cost.md).
 5. Once plan access is explicitly approved, generate the saved plan and review it locally. Treat the saved plan and its JSON form as sensitive.
 

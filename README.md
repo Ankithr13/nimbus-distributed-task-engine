@@ -2,7 +2,7 @@
 
 Nimbus accepts CSV jobs over a REST API, processes them asynchronously, and exposes job status and results. The local engine uses real Boto3 requests against Docker-hosted Moto for DynamoDB, SQS Standard and its dead-letter queue, and S3.
 
-**Current phase** · AWS infrastructure and operator scripts are prepared and locally validated. Real AWS planning and deployment await approval. The application and fault recovery are verified under Moto.
+**Current phase** · The monitoring dashboard is integrated with the local Nimbus stack. AWS infrastructure is locally validated, with account planning, deployment, and browser verification pending approval.
 
 ## Local quickstart
 
@@ -47,6 +47,12 @@ done
 ~~~
 
 The first status read can show `ACCEPTED` or `RUNNING`. The loop waits for success before fetching the result. A repeated submission uses the same idempotency key and exact payload to retrieve the original job ID.
+
+## Dashboard
+
+Start the backend from the local quickstart above. With Node 24 LTS, run `(cd frontend && npm ci && npm run dev)`, open [the local dashboard](http://127.0.0.1:5173), and enter your local bearer token. The console supports submission, paginated history, result download, and measured queue monitoring.
+
+The [dashboard guide](docs/dashboard.md) covers environment variables, metric scope, browser tests, screenshots, and the remaining AWS integration steps.
 
 ## How jobs recover
 
@@ -94,11 +100,12 @@ backend/
   scripts/demo.py
 Dockerfile
 compose.yaml
+frontend/              # React dashboard and browser integration tests
 infra/                  # Terraform, operator scripts, and offline contract tests
 .github/workflows/      # Credential-free local checks
 ~~~
 
-See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios. The planned frontend and benchmark suites belong to later phases.
+See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios. The large-scale benchmark suite belongs to Phase 6.
 
 ## AWS scope and cost
 

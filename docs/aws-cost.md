@@ -8,7 +8,7 @@ Estimate for one `us-east-1` development deployment, checked December 4, 2026. T
 | Lambda | 3,640 invocations at $0.20 per million and 305 ARM GB-seconds at $0.0000133334. At 256 MiB this assumes 2,000 API invocations averaging 0.2 s, 1,440 maintenance invocations averaging 0.5 s, and 200 worker invocations averaging 0.5 s | $0.0048 |
 | EventBridge Scheduler | 1,440 minute ticks at $1.00 per million invocations | $0.0014 |
 | SQS Standard | 25,000 requests at $0.40 per million, including idle polls and retries | $0.010 |
-| DynamoDB Standard | 5,000 write units at $0.625 per million, 25,000 read units at $0.125 per million, and 0.02 GB-month at $0.25. Includes transaction and sparse index activity | $0.0113 |
+| DynamoDB Standard | 5,000 write units at $0.625 per million, 25,000 read units at $0.125 per million, and 0.02 GB-month at $0.25. Includes transaction and sparse index activity for dispatch and owner history | $0.0113 |
 | S3 Standard | 400 write/list requests at $0.005 per thousand, 1,500 GET/HEAD at $0.0004 per thousand, and 0.02 GB-month at $0.023 | $0.0031 |
 | CloudWatch Logs | Up to 0.05 GB ingested at $0.50 per GB and 0.05 GB-month at $0.03 per GB-month | $0.0265 |
 | CloudWatch monitoring | One dashboard at $3, six standard alarms at $0.10 each, three custom metric series at $0.30 each, and $0.02 set aside for queries | $4.52 |
