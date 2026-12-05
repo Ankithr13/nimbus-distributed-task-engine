@@ -27,12 +27,12 @@ run "deployment_contract" {
   command = plan
 
   assert {
-    condition     = alltrue([for route in aws_apigatewayv2_route.jobs : route.authorization_type == "JWT" && length(route.authorization_scopes) == 1]) && length(aws_apigatewayv2_route.jobs) == 3
-    error_message = "All three job routes must require JWT authentication and a scope."
+    condition     = alltrue([for route in aws_apigatewayv2_route.jobs : route.authorization_type == "JWT" && length(route.authorization_scopes) == 1]) && length(aws_apigatewayv2_route.jobs) == 5
+    error_message = "Every dashboard and job route must require JWT authentication and a scope."
   }
 
   assert {
-    condition     = one(aws_apigatewayv2_route.jobs["Submit"].authorization_scopes) == "jobs:write" && alltrue([for key in ["Status", "Result"] : one(aws_apigatewayv2_route.jobs[key].authorization_scopes) == "jobs:read"])
+    condition     = one(aws_apigatewayv2_route.jobs["Submit"].authorization_scopes) == "jobs:write" && alltrue([for key in ["Status", "Result", "History"] : one(aws_apigatewayv2_route.jobs[key].authorization_scopes) == "jobs:read"]) && one(aws_apigatewayv2_route.jobs["Monitoring"].authorization_scopes) == "jobs:monitor"
     error_message = "Submission and retrieval must require their respective scopes."
   }
 
@@ -52,7 +52,7 @@ run "deployment_contract" {
   }
 
   assert {
-    condition     = aws_dynamodb_table.jobs.billing_mode == "PAY_PER_REQUEST" && one(aws_dynamodb_table.jobs.ttl).attribute_name == "expiresAt" && one(aws_dynamodb_table.jobs.global_secondary_index).name == "DueIndex"
+    condition     = aws_dynamodb_table.jobs.billing_mode == "PAY_PER_REQUEST" && one(aws_dynamodb_table.jobs.ttl).attribute_name == "expiresAt" && toset([for index in aws_dynamodb_table.jobs.global_secondary_index : index.name]) == toset(["DueIndex", "OwnerJobsIndex"])
     error_message = "The table must keep the on-demand TTL and outbox index contract."
   }
 
@@ -84,6 +84,19 @@ run "deployment_contract" {
   assert {
     condition     = one([for statement in jsondecode(aws_s3_bucket_policy.artifacts.policy).Statement : statement if statement.Sid == "RequireCreateOnlyUploads"]).Condition.StringNotEquals["s3:if-none-match"] == "*"
     error_message = "Create-only writes must be enforced by the artifact bucket policy."
+  }
+}
+
+run "browser_origin_allowlist" {
+  command = plan
+
+  variables {
+    dashboard_origins = ["http://127.0.0.1:5173"]
+  }
+
+  assert {
+    condition     = toset(one(aws_apigatewayv2_api.jobs.cors_configuration).allow_origins) == toset(["http://127.0.0.1:5173"]) && contains(one(aws_apigatewayv2_api.jobs.cors_configuration).allow_headers, "idempotency-key")
+    error_message = "Browser CORS must allow the configured origin and idempotency header."
   }
 }
 

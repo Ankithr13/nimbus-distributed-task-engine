@@ -53,6 +53,20 @@ variable "jwt_audience" {
   }
 }
 
+variable "dashboard_origins" {
+  description = "Exact browser origins allowed to access the HTTP API, such as https://console.example.org."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([for origin in var.dashboard_origins :
+      can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$", origin)) ||
+      can(regex("^http://(localhost|127[.]0[.]0[.]1)(:[0-9]{1,5})?$", origin))
+    ])
+    error_message = "Set exact HTTPS origins or a loopback HTTP origin for development."
+  }
+}
+
 variable "enable_dispatcher" {
   description = "Enable the scheduled outbox and recovery sweep."
   type        = bool

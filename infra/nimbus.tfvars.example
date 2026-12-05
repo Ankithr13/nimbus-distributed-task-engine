@@ -6,3 +6,4 @@ deployment          = "nimbus-dev"
 jwt_issuer          = "https://issuer.example.invalid"
 jwt_audience        = "nimbus-api"
 billing_alert_email = "billing@example.invalid"
+# dashboard_origins = ["https://console.example.invalid"]

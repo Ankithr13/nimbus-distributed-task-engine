@@ -43,16 +43,22 @@ def make_server(engine, host, port, tokens):
                 result = error_response(too_large(), request_id)
             else:
                 body = self.rfile.read(int(declared)) if self.command == "POST" else b""
-                result = handle(engine, self.command, urlsplit(self.path).path,
-                                {key.lower(): val for key, val in self.headers.items()}, body, principal, request_id)
+                target = urlsplit(self.path)
+                result = handle(engine, self.command, target.path,
+                                {key.lower(): val for key, val in self.headers.items()}, body, principal, request_id,
+                                query=target.query)
             status, headers, payload = result
             encoded = canonical(payload)
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)
             self.send_header("Content-Length", str(len(encoded)))
-            self.end_headers()
-            self.wfile.write(encoded)
+            try:
+                self.end_headers()
+                self.wfile.write(encoded)
+            except (BrokenPipeError, ConnectionResetError):
+                # A browser can cancel an in-flight poll when navigating away.
+                return
             if oversized:
                 self._drain_oversized_body()
 

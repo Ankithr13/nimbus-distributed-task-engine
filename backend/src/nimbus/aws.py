@@ -10,7 +10,7 @@ from botocore.config import Config
 
 from .engine import LOG, Engine, emit
 from .http_api import gateway_request, sqs_batch
-from .queue import Queue
+from .queue import Queue, QueueMonitor
 from .repository import SHARDS, Repository
 from .storage import Storage
 
@@ -25,9 +25,12 @@ def engine_for(role):
                     ignore_configured_endpoint_urls=True)
     repo = Repository(session.client("dynamodb", config=config), os.environ["NIMBUS_JOB_TABLE"])
     storage = Storage(session.client("s3", config=config), os.environ["NIMBUS_BUCKET"])
-    queue = None
+    queue = monitor = None
     if role == "dispatcher":
         queue = Queue(session.client("sqs", config=config), os.environ["NIMBUS_QUEUE_URL"])
+    elif role == "api":
+        monitor = QueueMonitor(session.client("sqs", config=config), os.environ["NIMBUS_QUEUE_URL"],
+                               os.environ["NIMBUS_DLQ_URL"])
 
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
@@ -35,7 +38,7 @@ def engine_for(role):
     LOG.propagate = False
 
     return Engine(
-        repo, storage, queue, inline_dispatch=False,
+        repo, storage, queue, inline_dispatch=False, queue_monitor=monitor,
         work_lease=int(os.environ["NIMBUS_WORK_LEASE_SECONDS"]),
         dispatch_lease=int(os.environ["NIMBUS_DISPATCH_LEASE_SECONDS"]),
         deadline=int(os.environ["NIMBUS_DEADLINE_SECONDS"]),

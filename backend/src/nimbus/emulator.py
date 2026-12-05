@@ -10,8 +10,8 @@ from botocore.exceptions import ClientError
 
 from .domain import DAY
 from .engine import Engine
-from .queue import Queue
-from .repository import INDEX, Repository
+from .queue import Queue, QueueMonitor
+from .repository import INDEX, OWNER_FIELDS, OWNER_INDEX, Repository
 from .storage import Storage
 
 
@@ -82,12 +82,18 @@ def bootstrap(settings):
     except dynamo.exceptions.ResourceNotFoundException:
         dynamo.create_table(
             TableName=settings.table, BillingMode="PAY_PER_REQUEST",
-            AttributeDefinitions=[{"AttributeName": name, "AttributeType": "S"} for name in
-                                  ("PK", "SK", "duePk", "dueSk")],
+            AttributeDefinitions=[{"AttributeName": name, "AttributeType": kind} for name, kind in
+                                  (("PK", "S"), ("SK", "S"), ("duePk", "S"), ("dueSk", "S"),
+                                   ("ownerHash", "S"), ("createdAt", "N"))],
             KeySchema=[{"AttributeName": "PK", "KeyType": "HASH"}, {"AttributeName": "SK", "KeyType": "RANGE"}],
-            GlobalSecondaryIndexes=[{"IndexName": INDEX, "Projection": {"ProjectionType": "KEYS_ONLY"},
-                                     "KeySchema": [{"AttributeName": "duePk", "KeyType": "HASH"},
-                                                   {"AttributeName": "dueSk", "KeyType": "RANGE"}]}],
+            GlobalSecondaryIndexes=[
+                {"IndexName": INDEX, "Projection": {"ProjectionType": "KEYS_ONLY"},
+                 "KeySchema": [{"AttributeName": "duePk", "KeyType": "HASH"},
+                               {"AttributeName": "dueSk", "KeyType": "RANGE"}]},
+                {"IndexName": OWNER_INDEX, "Projection": {"ProjectionType": "INCLUDE", "NonKeyAttributes": list(OWNER_FIELDS)},
+                 "KeySchema": [{"AttributeName": "ownerHash", "KeyType": "HASH"},
+                               {"AttributeName": "createdAt", "KeyType": "RANGE"}]},
+            ],
         )
     ttl = dynamo.describe_time_to_live(TableName=settings.table)["TimeToLiveDescription"]["TimeToLiveStatus"]
     if ttl == "DISABLED":
@@ -115,10 +121,13 @@ def bootstrap(settings):
 
 def make_engine(settings, **options):
     dynamo, s3, sqs = clients(settings)
+    source = sqs.get_queue_url(QueueName=settings.source)["QueueUrl"]
+    dead_letter = sqs.get_queue_url(QueueName=settings.dlq)["QueueUrl"]
     return Engine(
         Repository(dynamo, settings.table),
         Storage(s3, settings.bucket),
-        Queue(sqs, sqs.get_queue_url(QueueName=settings.source)["QueueUrl"]),
+        Queue(sqs, source),
+        queue_monitor=QueueMonitor(sqs, source, dead_letter),
         work_lease=settings.work_lease,
         dispatch_lease=settings.dispatch_lease,
         deadline=settings.deadline,

@@ -4,6 +4,11 @@ from botocore.exceptions import ClientError
 from .domain import DAY, MAX_ATTEMPTS, TERMINAL, input_key, sha
 
 INDEX = "DueIndex"
+OWNER_INDEX = "OwnerJobsIndex"
+OWNER_FIELDS = (
+    "jobId", "operation", "status", "attemptCount", "updatedAt", "firstClaimAt", "finishedAt",
+    "errorCode", "lastFailureCode", "lastFailureAt", "lastFailureAttempt",
+)
 SHARDS = 4
 LEASE_AVAILABLE = "(attribute_not_exists(leaseExpiresAt) OR leaseExpiresAt<=:now)"
 RECOVERY_DUE = "(deadlineAt<=:now OR (#status=:running AND attemptCount>=:max))"
@@ -52,6 +57,26 @@ class Repository:
 
     def job(self, job_id):
         return self._get(_key(job_id))
+
+    def job_page(self, owner, now, limit, status=None, start=None):
+        values = {":owner": owner, ":cutoff": now - 7 * DAY}
+        options = {}
+        if status is not None:
+            values[":status"] = status
+            options.update(FilterExpression="#status = :status", ExpressionAttributeNames={"#status": "status"})
+        if start is not None:
+            job_id, created_at = start
+            options["ExclusiveStartKey"] = _encode({**_key(job_id), "ownerHash": owner, "createdAt": created_at})
+        response = self.client.query(
+            TableName=self.table, IndexName=OWNER_INDEX, Limit=limit, ScanIndexForward=False,
+            KeyConditionExpression="ownerHash = :owner AND createdAt > :cutoff",
+            ExpressionAttributeValues=_encode(values), **options,
+        )
+        cursor = None
+        if "LastEvaluatedKey" in response:
+            key = _decode(response["LastEvaluatedKey"])
+            cursor = (key["PK"].removeprefix("JOB#"), int(key["createdAt"]))
+        return [_decode(item) for item in response["Items"]], cursor
 
     def outbox(self, job_id):
         return self._get(_key(job_id, "DISPATCH"))

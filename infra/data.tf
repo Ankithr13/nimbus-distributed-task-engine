@@ -17,10 +17,10 @@ resource "aws_dynamodb_table" "jobs" {
   range_key    = "SK"
 
   dynamic "attribute" {
-    for_each = toset(["PK", "SK", "duePk", "dueSk"])
+    for_each = { PK = "S", SK = "S", duePk = "S", dueSk = "S", ownerHash = "S", createdAt = "N" }
     content {
-      name = attribute.value
-      type = "S"
+      name = attribute.key
+      type = attribute.value
     }
   }
 
@@ -35,6 +35,22 @@ resource "aws_dynamodb_table" "jobs" {
 
     key_schema {
       attribute_name = "dueSk"
+      key_type       = "RANGE"
+    }
+  }
+
+  global_secondary_index {
+    name               = "OwnerJobsIndex"
+    projection_type    = "INCLUDE"
+    non_key_attributes = ["jobId", "operation", "status", "attemptCount", "updatedAt", "firstClaimAt", "finishedAt", "errorCode", "lastFailureCode", "lastFailureAt", "lastFailureAttempt"]
+
+    key_schema {
+      attribute_name = "ownerHash"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "createdAt"
       key_type       = "RANGE"
     }
   }

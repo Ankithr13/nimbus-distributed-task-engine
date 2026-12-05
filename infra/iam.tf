@@ -13,6 +13,8 @@ locals {
   runtime_statements = {
     api = [
       { Action = ["dynamodb:GetItem"], Resource = local.job_table },
+      { Action = ["dynamodb:Query"], Resource = [local.job_table, "${local.job_table}/index/OwnerJobsIndex"] },
+      { Action = ["sqs:GetQueueAttributes"], Resource = [local.source_queue, aws_sqs_queue.dead.arn] },
       {
         Action    = ["dynamodb:PutItem"]
         Resource  = local.job_table

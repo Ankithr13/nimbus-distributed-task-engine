@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .domain import (
     MAX_ATTEMPTS, TERMINAL, ApiError, InvalidArtifact, InvalidCSV,
-    canonical, input_key, profile_csv, result_key, sha, unavailable,
+    canonical, input_key, owner_hash, profile_csv, result_key, sha, unavailable,
 )
 from .queue import message_job_id
 from .repository import resolved
@@ -34,8 +34,9 @@ def epoch():
 
 class Engine:
     def __init__(self, repo, storage, queue, *, clock=epoch, deadline=3600, work_lease=45,
-                 dispatch_lease=15, inline_dispatch=True, processor=profile_csv, worker_id=None):
+                 dispatch_lease=15, inline_dispatch=True, processor=profile_csv, worker_id=None, queue_monitor=None):
         self.repo, self.storage, self.queue = repo, storage, queue
+        self.queue_monitor = queue_monitor
         self.clock = clock
         self.deadline, self.work_lease, self.dispatch_lease = deadline, work_lease, dispatch_lease
         self.inline_dispatch = inline_dispatch
@@ -54,7 +55,7 @@ class Engine:
         return job
 
     def submit(self, principal, key, operation, column, data, digest, request_id):
-        owner = sha(canonical(list(principal)))
+        owner = owner_hash(principal)
         key_hash = sha(key.encode("ascii"))
         now = self.clock()
         existing = self._replay(owner, key_hash, digest, now)
@@ -79,9 +80,14 @@ class Engine:
 
     def owned_job(self, principal, job_id):
         job = self.repo.job(job_id)
-        if job is None or job["expiresAt"] <= self.clock() or job["ownerHash"] != sha(canonical(list(principal))):
+        if job is None or job["expiresAt"] <= self.clock() or job["ownerHash"] != owner_hash(principal):
             raise ApiError(404, "JOB_NOT_FOUND", "The job was not found.")
         return job
+
+    def queue_metrics(self):
+        if self.queue_monitor is None:
+            return {"work": None, "deadLetter": None}
+        return self.queue_monitor.snapshot()
 
     def result(self, job):
         if job["status"] == "FAILED":

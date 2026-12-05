@@ -1,14 +1,27 @@
 locals {
   api_routes = var.enable_api_ingress ? {
-    Submit = { method = "POST", path = "/v1/jobs", invoke_path = "/v1/jobs", scope = "jobs:write" }
-    Status = { method = "GET", path = "/v1/jobs/{jobId}", invoke_path = "/v1/jobs/*", scope = "jobs:read" }
-    Result = { method = "GET", path = "/v1/jobs/{jobId}/result", invoke_path = "/v1/jobs/*/result", scope = "jobs:read" }
+    Submit     = { method = "POST", path = "/v1/jobs", invoke_path = "/v1/jobs", scope = "jobs:write" }
+    Status     = { method = "GET", path = "/v1/jobs/{jobId}", invoke_path = "/v1/jobs/*", scope = "jobs:read" }
+    Result     = { method = "GET", path = "/v1/jobs/{jobId}/result", invoke_path = "/v1/jobs/*/result", scope = "jobs:read" }
+    History    = { method = "GET", path = "/v1/jobs", invoke_path = "/v1/jobs", scope = "jobs:read" }
+    Monitoring = { method = "GET", path = "/v1/monitoring", invoke_path = "/v1/monitoring", scope = "jobs:monitor" }
   } : {}
 }
 
 resource "aws_apigatewayv2_api" "jobs" {
   name          = var.deployment
   protocol_type = "HTTP"
+
+  dynamic "cors_configuration" {
+    for_each = length(var.dashboard_origins) > 0 ? [var.dashboard_origins] : []
+
+    content {
+      allow_origins = cors_configuration.value
+      allow_methods = ["GET", "POST", "OPTIONS"]
+      allow_headers = ["authorization", "content-type", "idempotency-key"]
+      max_age       = 300
+    }
+  }
 }
 
 resource "aws_apigatewayv2_authorizer" "jwt" {

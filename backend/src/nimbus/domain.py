@@ -55,6 +55,10 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def owner_hash(principal):
+    return sha(canonical(list(principal)))
+
+
 def stamp(epoch):
     return datetime.fromtimestamp(int(epoch), UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 

@@ -17,8 +17,10 @@ def test_cloud_engine_default_credentials_and_role_dependencies(monkeypatch, rol
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("NIMBUS_QUEUE_URL", raising=False)
-    if role == "dispatcher":
+    if role in {"api", "dispatcher"}:
         monkeypatch.setenv("NIMBUS_QUEUE_URL", "queue")
+    if role == "api":
+        monkeypatch.setenv("NIMBUS_DLQ_URL", "dead-letter")
     session = Mock()
     session_factory = Mock(return_value=session)
     monkeypatch.setattr(aws.boto3.session, "Session", session_factory)
@@ -30,7 +32,7 @@ def test_cloud_engine_default_credentials_and_role_dependencies(monkeypatch, rol
         assert aws.engine_for(role) is engine
         session_factory.assert_called_once_with(region_name="us-east-1")
         assert [call.args[0] for call in session.client.call_args_list] == (
-            ["dynamodb", "s3", "sqs"] if role == "dispatcher" else ["dynamodb", "s3"]
+            ["dynamodb", "s3", "sqs"] if role != "worker" else ["dynamodb", "s3"]
         )
         assert all(call.kwargs["config"].ignore_configured_endpoint_urls for call in session.client.call_args_list)
         assert engine.work_lease == 45 and engine.deadline == 3600 and not engine.inline_dispatch

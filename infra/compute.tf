@@ -39,7 +39,8 @@ resource "aws_lambda_function" "component" {
       NIMBUS_WORK_LEASE_SECONDS     = tostring(local.work_lease_seconds)
       NIMBUS_DISPATCH_LEASE_SECONDS = tostring(local.dispatch_lease_seconds)
       NIMBUS_DEADLINE_SECONDS       = tostring(local.job_deadline_seconds)
-    }, each.key == "dispatcher" ? { NIMBUS_QUEUE_URL = aws_sqs_queue.work.url } : {})
+      }, each.key == "worker" ? {} : { NIMBUS_QUEUE_URL = aws_sqs_queue.work.url },
+    each.key == "api" ? { NIMBUS_DLQ_URL = aws_sqs_queue.dead.url } : {})
   }
 
   logging_config {
