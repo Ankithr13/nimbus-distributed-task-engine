@@ -27,6 +27,17 @@ jobs:
           python -m pip install -c backend/requirements-local.txt -e './backend[test]'
           cd backend
           python -m pytest --cov --cov-report=term-missing --cov-fail-under=80
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dashboard build and lint
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
       - name: Lambda package and offline Terraform checks
         run: |
           python -m unittest discover -s infra/tests -p 'test_*.py'
