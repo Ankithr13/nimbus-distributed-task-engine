@@ -34,6 +34,8 @@ class LocalEndpointTests(unittest.TestCase):
         self.assertEqual(sqs.meta.endpoint_url, primary)
         with self.assertRaises(ValueError):
             Settings(primary, dynamo_endpoint="https://dynamodb.us-east-1.amazonaws.com:443")
+        with self.assertRaises(ValueError):
+            Settings(None, dynamo_endpoint=alternate)
 
 
 class ReportingTests(unittest.TestCase):

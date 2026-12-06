@@ -27,13 +27,12 @@ class Settings:
     dynamo_endpoint: str | None = None
 
     def __post_init__(self):
-        for key, endpoint, hosts in (
-            ("NIMBUS_ENDPOINT", self.endpoint, {"moto", "localhost", "127.0.0.1", "::1"}),
-            ("NIMBUS_LOCAL_DYNAMO_ENDPOINT", self.dynamo_endpoint, {"localhost", "127.0.0.1", "::1"}),
-        ):
-            if endpoint is None:
-                continue
-            url = urlsplit(endpoint)
+        loopback = {"localhost", "127.0.0.1", "::1"}
+        endpoints = [("NIMBUS_ENDPOINT", self.endpoint, loopback | {"moto"})]
+        if self.dynamo_endpoint is not None:
+            endpoints.append(("NIMBUS_LOCAL_DYNAMO_ENDPOINT", self.dynamo_endpoint, loopback))
+        for key, endpoint, hosts in endpoints:
+            url = urlsplit(endpoint or "")
             if (url.scheme != "http" or url.hostname not in hosts
                     or not url.port or url.username or url.password or url.path not in {"", "/"}
                     or url.query or url.fragment):
