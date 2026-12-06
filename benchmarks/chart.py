@@ -22,13 +22,13 @@ def save(figure, directory, name):
     plt.close(figure)
 
 
-def progressive(data, directory):
+def progressive(data, directory, profile, filename):
     data = sorted(data, key=lambda pair: pair[1]["configured_jobs"])
     positions = list(range(len(data)))
     labels = [f"{s['configured_jobs']:,} / {s['configured_clients']} clients"
-              + ("\nStopped" if not s["accepted_progression"] else "") for _, s in data]
+              + ("\nGate failed" if not s["accepted_progression"] else "") for _, s in data]
     figure, (volume, latency) = plt.subplots(1, 2, figsize=(13, 4.7), layout="constrained")
-    figure.suptitle("Nimbus load progression · local Moto", fontsize=17, fontweight="bold")
+    figure.suptitle(f"Nimbus load progression · {profile}", fontsize=17, fontweight="bold")
     for key, name, color in (("accepted_jobs_per_second", "Accepted jobs", COLORS[1]),
                              ("succeeded_jobs_per_second", "Succeeded jobs", COLORS[0])):
         volume.plot(positions, [s[key] for _, s in data], "o-", color=color, label=name)
@@ -45,7 +45,7 @@ def progressive(data, directory):
     latency.legend(frameon=False, loc="best")
     for axis in (volume, latency):
         axis.set_xticks(positions, labels, rotation=14, ha="right")
-    save(figure, directory, "load-progression")
+    save(figure, directory, filename)
 
 
 def scaling(data, directory):
@@ -96,10 +96,14 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    data = [(file.parent.name, json.loads(file.read_text())) for file in args.evidence.rglob("summary.json")]
-    if progress := [(name, s) for name, s in data if name.startswith("progress-")]:
-        progressive(progress, args.out)
-    if trials := [(name, s) for name, s in data if name.startswith("scale-")]:
+    data = [(file.parent.name, json.loads(file.read_text()),
+             bool(json.loads(file.with_name("metadata.json").read_text()).get("dynamodb_local_image")))
+            for file in args.evidence.rglob("summary.json")]
+    for hybrid, label, filename in ((False, "stock Moto", "load-progression-moto"),
+                                    (True, "DynamoDB Local + Moto", "load-progression-dynamodb-local")):
+        if progress := [(name, s) for name, s, mixed in data if name.startswith("progress-") and mixed == hybrid]:
+            progressive(progress, args.out, label, filename)
+    if trials := [(name, s) for name, s, _ in data if name.startswith("scale-")]:
         scaling(trials, args.out)
     for path in args.evidence.rglob("results.json"):
         records = json.loads(path.read_text())

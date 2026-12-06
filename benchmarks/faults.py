@@ -74,6 +74,7 @@ class Trial:
         self.engine = self.worker("observer")
         self.opener = build_opener(ProxyHandler({}))
         self.payload, self.expected = make_case(0, 32, 271828)
+        self.terminal_observed = {}
 
     def worker(self, name, processor=profile_csv):
         return make_engine(self.settings, worker_id=name, processor=processor)
@@ -97,12 +98,16 @@ class Trial:
     def verify(self, job_id):
         state = self.status(job_id)
         assert state["status"] == "SUCCEEDED"
+        self.terminal_observed[job_id] = time.monotonic()
         assert self.call(state["resultUrl"]) == {"jobId": job_id, "result": self.expected}
         job = self.engine.repo.job(job_id)
         keys = self.engine.storage.client.list_objects_v2(
             Bucket=self.settings.bucket, Prefix=f"results/v1/{job['ownerHash']}/").get("Contents", [])
         assert [item["Key"] for item in keys if Path(item["Key"]).stem == job_id] == [result_key(job)]
         return job
+
+    def terminal_ms(self, job_id, started):
+        return round((self.terminal_observed[job_id] - started) * 1000, 3)
 
     def receive(self, count=1):
         return self.engine.queue.receive(count, wait=0)
@@ -154,8 +159,8 @@ def dispatcher_exit(trial):
     wait_for(sent)
     sent_ms = elapsed(exited)
     assert trial.deliver(trial.worker("replacement"), trial.next_for(job))
-    observed = elapsed(exited)
     assert trial.verify(job)["attemptCount"] == 1
+    observed = trial.terminal_ms(job, exited)
     return {"job_id": job, "exit_observed_ms_from_spawn": round((exited - spawn_started) * 1000, 3),
             "outbox_republished_ms": sent_ms, "recovery_ms": observed, "dispatch_attempts": 2,
             "attempts": 1, "verified": True}
@@ -192,8 +197,8 @@ def worker_exit_and_stale(trial):
         finally:
             release.set()
         assert outcome.result(timeout=8)
-    recovery = elapsed(exited)
     assert trial.verify(job)["attemptCount"] == 2
+    recovery = trial.terminal_ms(job, exited)
     return {"job_id": job, "recovery_ms": recovery, "redelivery_ms": redelivery,
             "original_job_attempt": 1, "attempts": 2, "receive_count": int(message["Attributes"]["ApproximateReceiveCount"]),
             "stale_writes_rejected": 3, "verified": True}
@@ -252,8 +257,8 @@ def transient(trial):
     assert trial.verify(healthy)["attemptCount"] == 1
     healthy_ms = elapsed(start)
     assert trial.deliver(normal, trial.next_for(flaky))
-    recovered = elapsed(start)
     row = trial.verify(flaky)
+    recovered = trial.terminal_ms(flaky, start)
     assert row["attemptCount"] == 2 and row["lastFailureCode"] == "DEPENDENCY_UNAVAILABLE"
     return {"job_id": flaky, "healthy_job_id": healthy, "recovery_ms": recovered,
             "healthy_verification_ms": healthy_ms, "attempts": 2, "healthy_attempts": 1,
@@ -276,8 +281,8 @@ def persisted_result(trial):
         raise AssertionError("A stored result should be reused.")
 
     assert trial.deliver(trial.worker("artifact-repair", unexpected_work), trial.next_for(job_id))
-    recovered = elapsed(exited)
     finished = trial.verify(job_id)
+    recovered = trial.terminal_ms(job_id, exited)
     assert not duplicate_compute and finished["attemptCount"] == 2
     assert trial.engine.storage.read_result(finished) == original
     return {"job_id": job_id, "recovery_ms": recovered, "attempts": 2, "artifact_reused": True,
