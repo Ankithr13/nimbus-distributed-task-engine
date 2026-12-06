@@ -24,13 +24,20 @@ class Settings:
     dispatch_lease: int = 8
     deadline: int = 3600
     inline_dispatch: bool = False
+    dynamo_endpoint: str | None = None
 
     def __post_init__(self):
-        url = urlsplit(self.endpoint)
-        if (url.scheme != "http" or url.hostname not in {"moto", "localhost", "127.0.0.1", "::1"}
-                or not url.port or url.username or url.password or url.path not in {"", "/"}
-                or url.query or url.fragment):
-            raise ValueError("NIMBUS_ENDPOINT must specify a local Moto HTTP endpoint.")
+        for key, endpoint, hosts in (
+            ("NIMBUS_ENDPOINT", self.endpoint, {"moto", "localhost", "127.0.0.1", "::1"}),
+            ("NIMBUS_LOCAL_DYNAMO_ENDPOINT", self.dynamo_endpoint, {"localhost", "127.0.0.1", "::1"}),
+        ):
+            if endpoint is None:
+                continue
+            url = urlsplit(endpoint)
+            if (url.scheme != "http" or url.hostname not in hosts
+                    or not url.port or url.username or url.password or url.path not in {"", "/"}
+                    or url.query or url.fragment):
+                raise ValueError(f"{key} must specify an allowed local HTTP endpoint.")
         if not re.fullmatch(r"[a-z][a-z0-9-]{1,38}[a-z0-9]", self.prefix):
             raise ValueError("NIMBUS_PREFIX must be 3–40 lowercase letters, digits, or hyphens.")
         if not (0 < self.dispatch_lease <= self.visibility and 0 < self.work_lease < self.visibility <= 43_200
@@ -49,6 +56,7 @@ class Settings:
             dispatch_lease=int(os.getenv("NIMBUS_DISPATCH_LEASE_SECONDS", "8")),
             deadline=int(os.getenv("NIMBUS_DEADLINE_SECONDS", "3600")),
             inline_dispatch=os.getenv("NIMBUS_INLINE_DISPATCH") == "1",
+            dynamo_endpoint=os.getenv("NIMBUS_LOCAL_DYNAMO_ENDPOINT") or None,
         )
 
     @property
@@ -72,7 +80,9 @@ def clients(settings):
     session = boto3.session.Session(aws_access_key_id="local", aws_secret_access_key="local", region_name="us-east-1")
     cfg = Config(connect_timeout=1, read_timeout=5, retries={"total_max_attempts": 1},
                  proxies={}, s3={"addressing_style": "path"})
-    return tuple(session.client(name, endpoint_url=settings.endpoint, config=cfg) for name in ("dynamodb", "s3", "sqs"))
+    endpoints = {"dynamodb": settings.dynamo_endpoint or settings.endpoint,
+                 "s3": settings.endpoint, "sqs": settings.endpoint}
+    return tuple(session.client(name, endpoint_url=url, config=cfg) for name, url in endpoints.items())
 
 
 def bootstrap(settings):

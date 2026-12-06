@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("progressive", "scaling"))
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--dynamodb-local", action="store_true")
     parser.add_argument("--from-stage", type=int, choices=range(1, 6), default=1)
     args = parser.parse_args()
     if args.mode == "progressive":
@@ -21,9 +22,11 @@ def main():
                 for rep, order in enumerate(SCALING, 1) for workers in order]
     for name, jobs, users, workers in runs:
         print(f"\n{name} | {jobs} jobs | {users} clients | {workers} workers", flush=True)
-        status = subprocess.run([sys.executable, str(Path(__file__).with_name("run.py")),
-            "--out", str(args.out / name), "--jobs", str(jobs), "--users", str(users),
-            "--workers", str(workers)]).returncode
+        command = [sys.executable, str(Path(__file__).with_name("run.py")),
+                   "--out", str(args.out / name), "--jobs", str(jobs), "--users", str(users), "--workers", str(workers)]
+        if args.dynamodb_local:
+            command.append("--dynamodb-local")
+        status = subprocess.run(command).returncode
         if status:
             print(f"Stopped at {name}. Review its raw data before changing workload.", file=sys.stderr, flush=True)
             return status

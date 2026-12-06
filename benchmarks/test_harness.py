@@ -4,6 +4,7 @@ import unittest
 
 from dataset import make_case
 from measure import distribution, gate
+from nimbus.emulator import Settings, clients
 
 
 class DatasetTests(unittest.TestCase):
@@ -21,6 +22,18 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual({row["notes"] for row in csv.DictReader(io.StringIO(payload["csv"]))}, {"xxxxxxx"})
         with self.assertRaises(ValueError):
             make_case(0, 2, 1, 40_000)
+
+
+class LocalEndpointTests(unittest.TestCase):
+    def test_only_dynamodb_client_uses_optional_loopback_endpoint(self):
+        alternate = "http://127.0.0.1:19100"
+        primary = "http://127.0.0.1:19101"
+        dynamo, s3, sqs = clients(Settings(primary, dynamo_endpoint=alternate))
+        self.assertEqual(dynamo.meta.endpoint_url, alternate)
+        self.assertEqual(s3.meta.endpoint_url, primary)
+        self.assertEqual(sqs.meta.endpoint_url, primary)
+        with self.assertRaises(ValueError):
+            Settings(primary, dynamo_endpoint="https://dynamodb.us-east-1.amazonaws.com:443")
 
 
 class ReportingTests(unittest.TestCase):

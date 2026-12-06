@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import psutil
+from botocore.exceptions import BotoCoreError, ClientError
 
 from nimbus.domain import owner_hash, sha
 from nimbus.emulator import Settings, bootstrap, clients
@@ -27,6 +28,7 @@ from measure import gate, read_csv, summarize, write_json
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PYTHON = sys.executable
+DYNAMO_IMAGE = "amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86"
 
 
 def port():
@@ -38,6 +40,7 @@ def port():
 def local_env(settings, token):
     return {**os.environ, "PYTHONUNBUFFERED": "1", "AWS_EC2_METADATA_DISABLED": "true",
             "NIMBUS_ENDPOINT": settings.endpoint, "NIMBUS_PREFIX": settings.prefix,
+            "NIMBUS_LOCAL_DYNAMO_ENDPOINT": settings.dynamo_endpoint or "",
             "NIMBUS_INLINE_DISPATCH": "0", "NIMBUS_LOCAL_TOKEN": token, "NIMBUS_LOCAL_OBSERVER_TOKEN": "",
             "NIMBUS_VISIBILITY_SECONDS": str(settings.visibility),
             "NIMBUS_WORK_LEASE_SECONDS": str(settings.work_lease),
@@ -58,29 +61,54 @@ def wait_port(number, process):
     raise RuntimeError(f"Timed out starting loopback port {number}.")
 
 
+def wait_dynamo(settings, process):
+    dynamo, _, _ = clients(settings)
+    until = time.monotonic() + 25
+    while time.monotonic() < until and process.poll() is None:
+        try:
+            dynamo.list_tables(Limit=1)
+            return
+        except (BotoCoreError, ClientError):
+            time.sleep(.25)
+    raise RuntimeError("DynamoDB Local did not accept a loopback SDK request. See dynamodb.log.")
+
+
 @contextmanager
-def stack(directory, workers, *, visibility=20, work_lease=15, dispatch_lease=8, deadline=3600):
+def stack(directory, workers, *, visibility=20, work_lease=15, dispatch_lease=8, deadline=3600,
+          dynamodb_local=False):
     service_dir = directory / "service"
     service_dir.mkdir()
     moto_port, api_port = port(), port()
     while moto_port == api_port:
         api_port = port()
+    dynamo_port = port()
+    while dynamo_port in {moto_port, api_port}:
+        dynamo_port = port()
     settings = Settings(f"http://127.0.0.1:{moto_port}", prefix=f"nimbus-bench-{uuid4().hex[:12]}",
                         visibility=visibility, work_lease=work_lease, dispatch_lease=dispatch_lease,
-                        deadline=deadline)
+                        deadline=deadline, dynamo_endpoint=f"http://127.0.0.1:{dynamo_port}" if dynamodb_local else None)
+    container = settings.prefix + "-dynamodb" if dynamodb_local else None
     token = secrets.token_urlsafe(24)
     environment = local_env(settings, token)
     processes = {}
 
-    def start(role, *args):
+    def start(role, *args, executable=None):
+        command = [*executable, *args] if executable else [PYTHON, str(HERE / "component.py"), *args]
         with (service_dir / f"{role}.log").open("wb") as log:
-            process = subprocess.Popen([PYTHON, str(HERE / "component.py"), *args],
+            process = subprocess.Popen(command,
                 cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         processes[role] = process
         return process
 
     try:
         wait_port(moto_port, start("moto", "moto", str(moto_port)))
+        if container:
+            dynamo = start("dynamodb", "run", "--pull", "never", "--rm", "--name", container,
+                           "--memory", "1024m", "-e", "JAVA_TOOL_OPTIONS=-Xmx512m",
+                           "-p", f"127.0.0.1:{dynamo_port}:8000", DYNAMO_IMAGE,
+                           "-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb", "-disableTelemetry",
+                           executable=["docker"])
+            wait_dynamo(settings, dynamo)
         bootstrap(settings)
         wait_port(api_port, start("api", "api", "--port", str(api_port)))
         if workers:
@@ -98,6 +126,9 @@ def stack(directory, workers, *, visibility=20, work_lease=15, dispatch_lease=8,
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if container:
+            subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           check=False)
 
 
 def hardware():
@@ -114,7 +145,10 @@ def hardware():
 def metadata(args):
     git = lambda *parts: subprocess.check_output(["git", *parts], cwd=ROOT, text=True).strip()
     return {
-        "environment": "local Moto HTTP on the same host as Nimbus and Locust",
+        "environment": ("local DynamoDB Local in Docker plus Moto SQS/S3 on the Nimbus and Locust host"
+                        if getattr(args, "dynamodb_local", False)
+                        else "local Moto HTTP on the same host as Nimbus and Locust"),
+        "dynamodb_local_image": DYNAMO_IMAGE if getattr(args, "dynamodb_local", False) else None,
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "commit": git("rev-parse", "HEAD"), "git_status": git("status", "--short"),
         "command": [sys.executable, *sys.argv], "hardware": hardware(),
@@ -127,13 +161,19 @@ def metadata(args):
     }
 
 
-def collect(args, host, token, processes):
+def collect(args, host, token, processes, container=None):
     command = [PYTHON, str(HERE / "load.py"), "--host", host, "--out", str(args.out)]
     for name in ("jobs", "users", "rows", "seed", "padding", "warmup", "poll", "timeout", "http_timeout", "job_timeout"):
         command.extend([f"--{name.replace('_', '-')}", str(getattr(args, name))])
     load = subprocess.Popen(command, cwd=ROOT, env={**os.environ, "NIMBUS_BENCH_TOKEN": token},
                             stdin=subprocess.DEVNULL)
-    tracked = {name: psutil.Process(process.pid) for name, process in {**processes, "locust": load}.items()}
+    tracked = {name: psutil.Process(process.pid) for name, process in {**processes, "locust": load}.items()
+               if name != "dynamodb"}
+    docker_stats = None
+    if container:
+        with (args.out / "dynamodb-docker-stats.jsonl").open("wb") as log:
+            docker_stats = subprocess.Popen(["docker", "stats", "--format", "{{json .}}", container],
+                                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.DEVNULL)
     for process in tracked.values():
         process.cpu_percent()
     psutil.cpu_percent()
@@ -175,6 +215,9 @@ def collect(args, host, token, processes):
                     load.terminate()
                     break
     finally:
+        if docker_stats is not None and docker_stats.poll() is None:
+            docker_stats.terminate()
+            docker_stats.wait(timeout=4)
         if load.poll() is None:
             load.terminate()
         try:
@@ -217,6 +260,7 @@ def main():
     parser.add_argument("--jobs", required=True, type=int)
     parser.add_argument("--users", required=True, type=int)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--dynamodb-local", action="store_true", help="Use official DynamoDB Local in Docker.")
     parser.add_argument("--rows", type=int, default=32)
     parser.add_argument("--seed", type=int, default=271828)
     parser.add_argument("--padding", type=int, default=0)
@@ -242,8 +286,9 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     meta = metadata(args)
     write_json(args.out / "metadata.json", meta)
-    with stack(args.out, args.workers) as (settings, host, token, processes):
-        rc = collect(args, host, token, processes)
+    with stack(args.out, args.workers, dynamodb_local=args.dynamodb_local) as (settings, host, token, processes):
+        container = settings.prefix + "-dynamodb" if settings.dynamo_endpoint else None
+        rc = collect(args, host, token, processes, container)
         artifacts = audit(settings, args.out)
     if not (args.out / "client.json").exists():
         print(f"Locust exited with {rc}. Partial raw output remains in {args.out}.", file=sys.stderr)

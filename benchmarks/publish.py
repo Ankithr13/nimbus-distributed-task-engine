@@ -14,14 +14,14 @@ def preserve(source, target):
         raise ValueError(f"Missing evidence directory {source}")
     if target.exists():
         raise FileExistsError(target)
-    files = [path for path in source.rglob("*") if path.is_file() and path.suffix in {".json", ".csv", ".log"}]
+    files = [path for path in source.rglob("*") if path.is_file() and path.suffix in {".json", ".jsonl", ".csv", ".log"}]
     for path in files:
         if SAFE.search(path.read_text(errors="replace")):
             raise ValueError(f"Credential-like data detected in {path.name}. Review before publishing.")
     for path in files:
         dest = target / path.relative_to(source)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if path.suffix in {".log", ".csv"}:
+        if path.suffix in {".log", ".jsonl", ".csv"}:
             with path.open("rb") as data, dest.with_suffix(path.suffix + ".gz").open("wb") as stream:
                 with gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed:
                     shutil.copyfileobj(data, compressed)
