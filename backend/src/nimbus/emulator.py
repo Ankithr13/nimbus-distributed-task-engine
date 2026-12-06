@@ -28,15 +28,17 @@ class Settings:
 
     def __post_init__(self):
         loopback = {"localhost", "127.0.0.1", "::1"}
-        endpoints = [("NIMBUS_ENDPOINT", self.endpoint, loopback | {"moto"})]
+        endpoints = [(self.endpoint, loopback | {"moto"},
+                      "NIMBUS_ENDPOINT must specify a local Moto HTTP endpoint.")]
         if self.dynamo_endpoint is not None:
-            endpoints.append(("NIMBUS_LOCAL_DYNAMO_ENDPOINT", self.dynamo_endpoint, loopback))
-        for key, endpoint, hosts in endpoints:
+            endpoints.append((self.dynamo_endpoint, loopback,
+                              "NIMBUS_LOCAL_DYNAMO_ENDPOINT must specify a loopback HTTP endpoint."))
+        for endpoint, hosts, error in endpoints:
             url = urlsplit(endpoint or "")
             if (url.scheme != "http" or url.hostname not in hosts
                     or not url.port or url.username or url.password or url.path not in {"", "/"}
                     or url.query or url.fragment):
-                raise ValueError(f"{key} must specify an allowed local HTTP endpoint.")
+                raise ValueError(error)
         if not re.fullmatch(r"[a-z][a-z0-9-]{1,38}[a-z0-9]", self.prefix):
             raise ValueError("NIMBUS_PREFIX must be 3–40 lowercase letters, digits, or hyphens.")
         if not (0 < self.dispatch_lease <= self.visibility and 0 < self.work_lease < self.visibility <= 43_200
