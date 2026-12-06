@@ -49,7 +49,7 @@ The review reconciled **17 saved load summaries** with raw Locust job and reques
 
 These are the preserved DynamoDB Local plus Moto runs with four workers. The 5,000-job row uses the uninterrupted repeat. The largest verified run had 49,412 successful HTTP requests, zero lost HTTP-confirmed jobs, zero observed duplicate successful commits, and 10,000 result keys. Submit p50/p95/p99 was 24.7/120.8/288.5 ms. End-to-end p50/p95/p99 was 2.05/3.26/5.18 s.
 
-For the matched 1,000-job comparison, changing the database emulator raised throughput from 3.846 to 17.261 successful jobs/s, a **348.8% increase** based on the saved unrounded rates. Completion p95 was **88.7% lower**. Stock Moto completed 992 HTTP-confirmed jobs and had 230 failed HTTP requests. The split emulator completed all 1,000 with zero failed HTTP requests. This comparison measures an emulator change on the same application path.
+For the matched 1,000-job comparison, changing the database emulator raised throughput from 3.846 to 17.261 successful jobs/s, a **348.8% increase** based on the saved three-decimal rates. Completion p95 was **88.7% lower**. Stock Moto completed 992 HTTP-confirmed jobs and had 230 failed HTTP requests. The split emulator completed all 1,000 with zero failed HTTP requests. This comparison measures an emulator change on the same application path.
 
 | Local workers | Mean successful jobs/s | Efficiency relative to one worker |
 | ---: | ---: | ---: |
@@ -59,6 +59,10 @@ For the matched 1,000-job comparison, changing the database emulator raised thro
 | 8 | 16.61 | 12.2% |
 
 Two 500-job, 25-client trials per worker count produced 4,000 verified results. The 10,000-job run spent a median 1.37 s from acceptance to first claim and 33 ms in worker record execution. Moto reached 177.91 MiB peak RSS and 63.30% p95 CPU relative to one core. Docker measured 295.1 MiB peak memory for DynamoDB Local. Timed fault runs observed 4.12–4.15 s worker crash recovery and 20.06–20.13 s DLQ arrival after exhaustion under the short Moto profile. [Full benchmark report and charts](../benchmarks/report.md)
+
+### Fresh replay
+
+The review ran an additional 100-job stage using five concurrent clients, four workers, and a two-minute stage cap. All 100 results matched the oracle, with 100 result keys, zero unfinished jobs, zero duplicate logical result commits, and zero errors across 405 HTTP requests. Completion throughput was 4.466 jobs/s. Submit p50/p95/p99 was 26.7/37.2/42.0 ms, and end-to-end p50/p95/p99 was 1.052/1.068/2.047 s. The review used the preserved larger stages and scaling trials because the laptop was discharging at 3% battery. [Fresh replay raw summary](../benchmarks/evidence/portfolio-replay/verify-00100/summary.json)
 
 ## Publication checks
 
@@ -81,4 +85,11 @@ terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
 terraform -chdir=infra validate
 terraform -chdir=infra test
 (cd frontend && npm ci && npm run lint && npm run build && npx playwright install --only-shell chromium && npm test)
+~~~
+
+With the pinned DynamoDB Local image available, reproduce the review's timeboxed stage from the repository root.
+
+~~~sh
+.venv/bin/python benchmarks/run.py --dynamodb-local --jobs 100 --users 5 --workers 4 \
+  --job-timeout 60 --timeout 120 --out benchmarks/runs/portfolio/replay-00100
 ~~~
