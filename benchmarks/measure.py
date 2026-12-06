@@ -113,7 +113,8 @@ def summarize(directory, metadata, audit):
         "verified": len(verified), "accepted_unfinished": len(job_ids) - len(finished),
         "not_started": metadata["workload"]["jobs"] - len(jobs),
         "outcomes": dict(outcomes), "errors": dict(Counter(job["error_code"] for job in jobs if job["error_code"])),
-        "test_timed_out": tracker.get("timed_out", False), "client_wall_seconds": round(tracker.get("wall_seconds", 0), 3),
+        "test_timed_out": tracker.get("timed_out", False), "resource_stop": tracker.get("resource_stop", False),
+        "client_wall_seconds": round(tracker.get("wall_seconds", 0), 3),
         "acceptance_window_seconds": round(acceptance_window, 3), "completion_window_seconds": round(completion_window, 3),
         "accepted_jobs_per_second": round(len(job_ids) / acceptance_window, 3) if acceptance_window > 0 else None,
         "completed_jobs_per_second": round(len(finished) / completion_window, 3) if completion_window > 0 else None,
@@ -147,7 +148,7 @@ def summarize(directory, metadata, audit):
 def gate(summary):
     return (summary["configured_jobs"] == summary["verified"]
             and summary["accepted_unique"] == summary["verified"]
-            and not summary["accepted_unfinished"] and not summary["test_timed_out"]
+            and not summary["accepted_unfinished"] and not summary["test_timed_out"] and not summary["resource_stop"]
             and not summary["successful_without_object"] and not summary["objects_without_observed_success"]
             and not summary["duplicate_terminal_success_commits"] and not summary["audit_failed"]
             and bool(summary["http_requests"]) and summary["http_failed"] / summary["http_requests"] < .01)

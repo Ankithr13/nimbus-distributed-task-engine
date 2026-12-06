@@ -86,7 +86,7 @@ def run(args):
                     jobs_file.flush()
                     request_file.flush()
                     print(f"{phase} {counters['finished']}/{phases[phase]} clients finished", flush=True)
-                if counters["finished"] == phases[phase] or stop:
+                if counters["finished"] == phases[phase] or (stop and counters["active"] == 0):
                     ready.set()
 
         def call(self, method, route, path, index, code=200, **options):
@@ -190,13 +190,24 @@ def run(args):
             start = time.monotonic()
             users = min(args.users, count)
             runner.start(users, spawn_rate=users)
-            terminated = ready.wait(timeout=args.timeout if phase == "measured" else min(180, args.timeout))
+            budget = args.timeout if phase == "measured" else min(180, args.timeout)
+            deadline = start + budget
+            resource_stop = False
+            terminated = ready.is_set()
+            while not terminated and time.monotonic() < deadline:
+                terminated = ready.wait(timeout=max(0, min(1, deadline - time.monotonic())))
+                if (args.out / "resource-stop.json").exists():
+                    resource_stop = True
+                    stop = True
+                    if trackers[phase]["active"]:
+                        terminated = ready.wait(timeout=12)
+                    break
             elapsed = time.monotonic() - start
             runner.quit()
             write_locust(environment, phase)
             tracker = trackers[phase]
             tracker.update(requested=count, started=len(rows), wall_seconds=elapsed,
-                           timed_out=not terminated, incorrect_result_stop=stop,
+                           timed_out=not terminated and not resource_stop, stop_requested=stop, resource_stop=resource_stop,
                            runner_errors=sum(item["count"] for item in runner.exceptions.values()))
             request_file.flush()
             jobs_file.flush()

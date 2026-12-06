@@ -140,18 +140,35 @@ def collect(args, host, token, processes):
     try:
         with (args.out / "resources.csv").open("w", newline="", encoding="utf-8") as stream:
             output = csv.writer(stream)
-            output.writerow(("wall", "role", "cpu_percent", "rss_mib", "host_cpu_percent", "host_memory_percent"))
+            output.writerow(("wall", "role", "cpu_percent", "rss_mib", "host_cpu_percent",
+                             "host_memory_percent", "host_available_mib"))
+            resource_stop = args.out / "resource-stop.json"
+            consecutive = 0
             while load.poll() is None:
                 time.sleep(2)
                 host_cpu = psutil.cpu_percent()
-                host_memory = psutil.virtual_memory().percent
+                memory = psutil.virtual_memory()
+                available = round(memory.available / 2**20, 3)
+                moto_rss = 0
                 for role, process in tracked.items():
                     try:
-                        output.writerow((time.time(), role, process.cpu_percent(),
-                                         round(process.memory_info().rss / 2**20, 3), host_cpu, host_memory))
+                        rss = round(process.memory_info().rss / 2**20, 3)
+                        output.writerow((time.time(), role, process.cpu_percent(), rss,
+                                         host_cpu, memory.percent, available))
                     except psutil.NoSuchProcess:
                         continue
+                    if role == "moto":
+                        moto_rss = rss
                 stream.flush()
+                pressured = moto_rss >= args.moto_rss_limit_mib or available <= args.min_available_mib
+                consecutive = consecutive + 1 if pressured else 0
+                if consecutive >= 2 and not resource_stop.exists():
+                    observation = {"wall": time.time(), "moto_rss_mib": moto_rss, "host_available_mib": available,
+                                   "moto_rss_limit_mib": args.moto_rss_limit_mib,
+                                   "min_available_mib": args.min_available_mib}
+                    write_json(resource_stop, observation)
+                    print("Stopped new submissions after sustained resource pressure: " + json.dumps(observation),
+                          flush=True)
                 if any(process.poll() is not None for process in processes.values()):
                     dead = [role for role, process in processes.items() if process.poll() is not None]
                     write_json(args.out / "crashed-components.json", dead)
@@ -208,11 +225,14 @@ def main():
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--http-timeout", type=float, default=8)
     parser.add_argument("--job-timeout", type=float, default=120)
+    parser.add_argument("--moto-rss-limit-mib", type=int, default=3072)
+    parser.add_argument("--min-available-mib", type=int, default=1536)
     args = parser.parse_args()
     if not (1 <= args.jobs <= 100_000 and 1 <= args.users <= min(args.jobs, 200)
             and 1 <= args.workers <= 32 and 1 <= args.rows <= 10_000 and 0 <= args.padding <= 64 * 1024
             and 0 <= args.warmup <= 500 and .1 <= args.poll <= args.job_timeout <= args.timeout
-            and 0 < args.http_timeout <= args.job_timeout):
+            and 0 < args.http_timeout <= args.job_timeout
+            and args.moto_rss_limit_mib >= 256 and args.min_available_mib >= 256):
         parser.error("Invalid workload size, concurrency, polling interval or timeout.")
     # Bound worst-case record lengths, including signed values.
     if len("item,amount,notes\n") + args.rows * (18 + args.padding) > 64 * 1024:
