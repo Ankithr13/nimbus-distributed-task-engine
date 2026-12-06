@@ -24,3 +24,5 @@ dist/
 *.tfvars.json
 terraform.rc
 .terraformrc
+
+/benchmarks/runs/
