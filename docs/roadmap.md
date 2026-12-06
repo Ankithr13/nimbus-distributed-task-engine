@@ -14,6 +14,8 @@ The updated plan totals **14 hours**, including the separate two-hour reliabilit
 
 The requested Phase 2 delivery includes the Phase 1 vertical slice and Phase 2 reliability work. It adds a selectable numeric CSV column alongside the original profile operation. The phases retain separate acceptance checks.
 
+Phase 6 is complete locally. The split DynamoDB Local and Moto profile verified 10,000 jobs with 50 concurrent clients. The report also preserves the stock Moto stop condition, matched scaling trials, and timed fault evidence. [Phase 6 benchmark report](../benchmarks/report.md)
+
 ## Phase boundaries
 
 - Use one short-lived branch per phase. Commit at independent review points, for example the local submit/read contract and then the local worker path. Review each phase against the [acceptance criteria](acceptance-criteria.md) before starting its successor.

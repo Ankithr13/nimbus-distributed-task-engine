@@ -1,0 +1,30 @@
+{
+  "warmup": {
+    "active": 0,
+    "peak": 20,
+    "finished": 20,
+    "requested": 20,
+    "started": 20,
+    "wall_seconds": 2.4482804590370506,
+    "utc_elapsed_seconds": 2.4482688903808594,
+    "clock_gap_seconds": -1.156865619122982e-05,
+    "timed_out": false,
+    "stop_requested": false,
+    "resource_stop": false,
+    "runner_errors": 0
+  },
+  "measured": {
+    "active": 0,
+    "peak": 25,
+    "finished": 500,
+    "requested": 500,
+    "started": 500,
+    "wall_seconds": 30.55331450002268,
+    "utc_elapsed_seconds": 30.55317521095276,
+    "clock_gap_seconds": -0.00013928906992077827,
+    "timed_out": false,
+    "stop_requested": false,
+    "resource_stop": false,
+    "runner_errors": 0
+  }
+}

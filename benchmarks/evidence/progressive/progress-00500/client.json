@@ -1,0 +1,24 @@
+{
+  "warmup": {
+    "active": 0,
+    "peak": 10,
+    "finished": 20,
+    "requested": 20,
+    "started": 20,
+    "wall_seconds": 3.355202499893494,
+    "timed_out": false,
+    "incorrect_result_stop": false,
+    "runner_errors": 0
+  },
+  "measured": {
+    "active": 0,
+    "peak": 10,
+    "finished": 500,
+    "requested": 500,
+    "started": 500,
+    "wall_seconds": 90.00435849989299,
+    "timed_out": false,
+    "incorrect_result_stop": false,
+    "runner_errors": 0
+  }
+}

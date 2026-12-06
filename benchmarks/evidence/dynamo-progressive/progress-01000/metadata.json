@@ -1,0 +1,64 @@
+{
+  "command": [
+    "/Users/ankith/Projects/nimbus/.venv/bin/python",
+    "/Users/ankith/Projects/nimbus/benchmarks/run.py",
+    "--out",
+    "benchmarks/runs/dynamo-progressive/progress-01000",
+    "--jobs",
+    "1000",
+    "--users",
+    "25",
+    "--workers",
+    "4",
+    "--dynamodb-local"
+  ],
+  "commit": "35f68cf2648c4df64d08efa9964c7b1f73e1c31a",
+  "dynamodb_local_image": "amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86",
+  "environment": "local DynamoDB Local in Docker plus Moto SQS/S3 on the Nimbus and Locust host",
+  "git_status": "",
+  "hardware": {
+    "architecture": "arm64",
+    "cpu_model": "Apple M3",
+    "logical_cores": 8,
+    "memory_bytes": 17179869184,
+    "os": "macOS-26.1-arm64-arm-64bit",
+    "physical_cores": 8
+  },
+  "local_profile": {
+    "deadline_s": 3600,
+    "dispatch_lease_s": 8,
+    "dispatch_sleep_s": 1,
+    "dispatchers": 1,
+    "inline_dispatch": false,
+    "visibility_s": 20,
+    "worker_lease_s": 15,
+    "worker_receive_batch": 1
+  },
+  "software": {
+    "boto3": "1.42.97",
+    "botocore": "1.42.97",
+    "gevent": "26.9.0",
+    "locust": "2.46.6",
+    "moto": "5.2.6",
+    "psutil": "7.2.2",
+    "python": "3.12.13",
+    "werkzeug": "3.1.9"
+  },
+  "timestamp_utc": "2026-12-06T21:33:18.772127+00:00",
+  "workload": {
+    "dynamodb_local": true,
+    "http_timeout": 8,
+    "job_timeout": 120,
+    "jobs": 1000,
+    "min_available_mib": 1536,
+    "moto_rss_limit_mib": 3072,
+    "padding": 0,
+    "poll": 1,
+    "rows": 32,
+    "seed": 271828,
+    "timeout": 1800,
+    "users": 25,
+    "warmup": 20,
+    "workers": 4
+  }
+}

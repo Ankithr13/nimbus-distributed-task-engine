@@ -1,0 +1,193 @@
+{
+  "acceptance_responses": 1000,
+  "acceptance_unconfirmed": 0,
+  "acceptance_window_seconds": 56.105,
+  "accepted_jobs_per_second": 17.824,
+  "accepted_progression": true,
+  "accepted_unfinished": 0,
+  "accepted_unique": 1000,
+  "attempted": 1000,
+  "audit_failed": null,
+  "client_exit": 0,
+  "client_wall_seconds": 57.947,
+  "completed_jobs_per_second": 17.261,
+  "completion_window_seconds": 57.933,
+  "configured_clients": 25,
+  "configured_jobs": 1000,
+  "duplicate_delivery_dispositions": 0,
+  "duplicate_terminal_success_commits": 0,
+  "end_to_end_ms": {
+    "n": 1000,
+    "p50": 1061.714,
+    "p95": 2094.376,
+    "p99": 2166.876
+  },
+  "errors": {},
+  "failed": 0,
+  "http_failed": 0,
+  "http_requests": 4353,
+  "http_requests_per_second": 75.12,
+  "jobs_found_for_unconfirmed_acceptance": [],
+  "jobs_retried": 0,
+  "logical_retries": 0,
+  "not_started": 0,
+  "objects_without_observed_success": 0,
+  "observed_deliveries": 1000,
+  "observed_message_ids": 1000,
+  "observed_redeliveries": 0,
+  "outcomes": {
+    "verified": 1000
+  },
+  "peak_inflight_logical_clients": 25,
+  "queue_observation": {
+    "deadLetter": {
+      "ApproximateNumberOfMessages": "0",
+      "ApproximateNumberOfMessagesNotVisible": "0"
+    },
+    "work": {
+      "ApproximateNumberOfMessages": "0",
+      "ApproximateNumberOfMessagesNotVisible": "0"
+    }
+  },
+  "queue_wait_ms": {
+    "n": 1000,
+    "p50": 842.303,
+    "p95": 1404.379,
+    "p99": 1599.962
+  },
+  "rejected": 0,
+  "resource_stop": false,
+  "resources": {
+    "api": {
+      "p50_cpu_percent_of_core": 19.3,
+      "p95_cpu_percent_of_core": 26.0,
+      "peak_rss_mib": 61.41
+    },
+    "dispatcher": {
+      "p50_cpu_percent_of_core": 9.1,
+      "p95_cpu_percent_of_core": 14.9,
+      "peak_rss_mib": 59.84
+    },
+    "locust": {
+      "p50_cpu_percent_of_core": 8.4,
+      "p95_cpu_percent_of_core": 12.5,
+      "peak_rss_mib": 58.0
+    },
+    "moto": {
+      "p50_cpu_percent_of_core": 32.7,
+      "p95_cpu_percent_of_core": 50.7,
+      "peak_rss_mib": 80.88
+    },
+    "worker-1": {
+      "p50_cpu_percent_of_core": 5.3,
+      "p95_cpu_percent_of_core": 9.2,
+      "peak_rss_mib": 62.16
+    },
+    "worker-2": {
+      "p50_cpu_percent_of_core": 5.4,
+      "p95_cpu_percent_of_core": 8.9,
+      "peak_rss_mib": 61.8
+    },
+    "worker-3": {
+      "p50_cpu_percent_of_core": 4.9,
+      "p95_cpu_percent_of_core": 10.1,
+      "peak_rss_mib": 59.97
+    },
+    "worker-4": {
+      "p50_cpu_percent_of_core": 5.2,
+      "p95_cpu_percent_of_core": 8.9,
+      "peak_rss_mib": 63.02
+    }
+  },
+  "result_objects": 1000,
+  "routes": {
+    "result": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 1000,
+        "p50": 15.107,
+        "p95": 39.002,
+        "p99": 77.339
+      },
+      "requests": 1000,
+      "response_codes": {
+        "200": 1000
+      },
+      "successful_latency_ms": {
+        "n": 1000,
+        "p50": 15.107,
+        "p95": 39.002,
+        "p99": 77.339
+      }
+    },
+    "status": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 2353,
+        "p50": 6.562,
+        "p95": 22.442,
+        "p99": 48.419
+      },
+      "requests": 2353,
+      "response_codes": {
+        "200": 2353
+      },
+      "successful_latency_ms": {
+        "n": 2353,
+        "p50": 6.562,
+        "p95": 22.442,
+        "p99": 48.419
+      }
+    },
+    "submit": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 1000,
+        "p50": 24.161,
+        "p95": 81.552,
+        "p99": 157.45
+      },
+      "requests": 1000,
+      "response_codes": {
+        "202": 1000
+      },
+      "successful_latency_ms": {
+        "n": 1000,
+        "p50": 24.161,
+        "p95": 81.552,
+        "p99": 157.45
+      }
+    }
+  },
+  "succeeded": 1000,
+  "succeeded_jobs_per_second": 17.261,
+  "successful_without_object": 0,
+  "successful_worker_ms": {
+    "n": 1000,
+    "p50": 30,
+    "p95": 52,
+    "p99": 97
+  },
+  "terminal": 1000,
+  "test_timed_out": false,
+  "verified": 1000,
+  "worker_attempt_ms": {
+    "n": 1000,
+    "p50": 30,
+    "p95": 52,
+    "p99": 97
+  },
+  "worker_events": {
+    "dispatch_sent": 1000,
+    "job_accepted": 1000,
+    "job_claimed": 1000,
+    "job_finished": 1000
+  },
+  "worker_successes": {
+    "worker-1": 245,
+    "worker-2": 252,
+    "worker-3": 253,
+    "worker-4": 250
+  },
+  "workers": 4
+}

@@ -17,6 +17,8 @@
 
 Docker Compose runs a Moto server and separate local API, dispatcher, and worker processes. The local dispatcher ticks once per second. Compose uses that dispatcher for all publishing by default. An optional inline attempt is available with `NIMBUS_INLINE_DISPATCH=1` when running the local API separately. Local adapters use the same application services and Boto3 persistence adapters. Worker pollers use SQS receive/delete calls and honor per-message outcomes. The local profile requires explicit emulator endpoints, dummy credentials, and loopback host ports. An emulator smoke test must cover the required transactions, conditional S3 writes, visibility, and redrive. Any emulator gaps remain identified in the evidence for each scenario. [Moto server mode](https://docs.getmoto.org/en/latest/docs/server_mode.html)
 
+The standalone benchmark harness supports a second loopback profile with DynamoDB Local, Moto SQS/S3, and the same Nimbus adapters. Each run provisions fresh resources. The profile and data paths are recorded with the measurements. [Benchmark methodology](../benchmarks/methodology.md)
+
 ## REST API
 
 All routes require `Authorization: Bearer <token>`. In AWS, API Gateway validates issuer and audience and enforces `jobs:write` for submission, `jobs:read` for owner job reads, and `jobs:monitor` for stack-wide queue monitoring. The API derives ownership from the validated `(iss, sub)` pair. Local mode maps explicitly configured test tokens to test identities. JWT authorizer failures use API Gateway's response format. Application errors use the envelope below. [API Gateway JWT authorizers](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html)

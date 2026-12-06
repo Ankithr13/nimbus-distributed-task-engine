@@ -42,9 +42,10 @@ def progressive(data, directory, profile, filename):
                              if s["routes"]["submit"]["latency_ms"]["p99"] else None for _, s in data],
                  "s--", color="#667680", label="Submit p99")
     latency.set(title="Observed latency percentiles", ylabel="Seconds (log scale)", yscale="log")
-    latency.legend(frameon=False, loc="best")
+    latency.legend(frameon=False, loc="center left")
     for axis in (volume, latency):
         axis.set_xticks(positions, labels, rotation=14, ha="right")
+        axis.set_xlabel("Jobs / peak concurrent clients")
     save(figure, directory, filename)
 
 
@@ -63,9 +64,11 @@ def scaling(data, directory):
         axis.plot(tested, means, color=COLORS[0], marker="o", label="Trial mean")
         for w in tested:
             axis.scatter([w] * len(groups[w]), [metric(s) for s in groups[w]],
-                         color=COLORS[1], alpha=.75, marker="x", zorder=3)
+                         color=COLORS[1], alpha=.75, marker="x", zorder=3,
+                         label="Individual trials" if w == tested[0] else None)
         axis.set(xlabel="Local worker processes", ylabel=unit, xticks=workers, ylim=(0, None))
-        axis.legend(frameon=False)
+        axis.margins(x=.12)
+        axis.legend(frameon=False, loc="lower left")
     if tested[0] == 1:
         for w in tested:
             average = mean(s["succeeded_jobs_per_second"] for s in groups[w])

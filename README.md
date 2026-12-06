@@ -2,7 +2,7 @@
 
 Nimbus accepts CSV jobs over a REST API, processes them asynchronously, and exposes job status and results. The local engine uses real Boto3 requests against Docker-hosted Moto for DynamoDB, SQS Standard and its dead-letter queue, and S3.
 
-**Current phase** · The monitoring dashboard is integrated with the local Nimbus stack. AWS infrastructure is locally validated, with account planning, deployment, and browser verification pending approval.
+**Current phase** · Local benchmarking and reliability verification are complete. AWS account planning, deployment, and cloud verification remain pending approval.
 
 ## Local quickstart
 
@@ -82,6 +82,12 @@ moto_port="$(printenv NIMBUS_MOTO_PORT || printf 5000)"
 
 Stop the local stack with `docker compose down`. Moto keeps data in memory, so a full restart requires bootstrap and starts with empty resources. Each component is also independently runnable via `python -m nimbus.local {bootstrap,api,dispatcher,worker}` with an explicit `NIMBUS_ENDPOINT`. Start one dispatcher for the local demo and scale workers separately.
 
+## Benchmark results
+
+The local DynamoDB Local and Moto profile verified **10,000 distinct CSV jobs with 50 concurrent clients** in **415.28 seconds**. Four workers sustained **24.08 successful jobs/s** with **3.26 s p95 end-to-end latency**, **5.18 s p99**, and zero errors across **49,412 HTTP requests**. Each job produced the expected count, sum, mean, minimum, and maximum. The S3 audit found one result key per measured job.
+
+Stock Moto reached its error gate at 1,000 jobs. The split emulator profile completed all five workload sizes. Matched 500-job worker trials averaged **16.61–17.01 completed jobs/s** across one to eight workers. Twelve fault trials verified crash recovery, stale-worker fencing, duplicate delivery, artifact reuse, and DLQ redrive. These results describe a local closed-loop workload on 32-row CSVs. [Benchmark report and charts](benchmarks/report.md) · [Reproduction commands](benchmarks/methodology.md) · [Raw evidence](benchmarks/evidence/)
+
 ## Repository layout
 
 ~~~text
@@ -91,6 +97,7 @@ docs/
   architecture.md
   roadmap.md
   acceptance-criteria.md
+benchmarks/            # Locust workloads, fault trials, charts, and raw evidence
 backend/
   pyproject.toml
   requirements-local.txt
@@ -105,10 +112,10 @@ infra/                  # Terraform, operator scripts, and offline contract test
 .github/workflows/      # Credential-free local checks
 ~~~
 
-See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios. The large-scale benchmark suite belongs to Phase 6.
+See the [architecture and API contract](docs/architecture.md), [roadmap](docs/roadmap.md), and [acceptance criteria](docs/acceptance-criteria.md) for state transitions and test scenarios.
 
 ## AWS scope and cost
 
 The local tests exercise emulator behavior. The intended future GitHub repository is `Ankithr13/nimbus-distributed-task-engine`. Real AWS IAM, API Gateway authorizer configuration, EventBridge scheduling, Lambda event source mappings, retention enforcement, and cloud quotas need AWS verification. The project targets under $5 of AWS spend and caps planned spend at $10. Deployment and creation of billable resources require explicit approval. See the [cost and teardown design](docs/architecture.md#security-observability-and-cost).
 
-Use the [AWS deployment runbook](docs/aws-deployment.md) for packaging, credential-free Terraform checks, sign-in, plan approval, smoke tests, and cleanup. The [IAM guide](docs/aws-security.md) describes deployment permissions, and the [cost estimate](docs/aws-cost.md) sets the verification envelope.
+Use the [AWS deployment runbook](docs/aws-deployment.md) for packaging, credential-free Terraform checks, sign-in, plan approval, smoke tests, and cleanup. The [IAM guide](docs/aws-security.md) describes deployment permissions, and the [cost estimate](docs/aws-cost.md) sets the verification envelope. A separate benchmark approval procedure includes workload caps and a cloud cost forecast. [AWS benchmark procedure](benchmarks/aws-procedure.md)

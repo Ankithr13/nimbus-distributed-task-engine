@@ -1,0 +1,177 @@
+{
+  "acceptance_responses": 500,
+  "acceptance_unconfirmed": 0,
+  "acceptance_window_seconds": 28.326,
+  "accepted_jobs_per_second": 17.651,
+  "accepted_progression": true,
+  "accepted_unfinished": 0,
+  "accepted_unique": 500,
+  "attempted": 500,
+  "audit_failed": null,
+  "client_exit": 0,
+  "client_wall_seconds": 29.481,
+  "clock_gap_seconds": -0.0,
+  "completed_jobs_per_second": 16.975,
+  "completion_window_seconds": 29.455,
+  "configured_clients": 25,
+  "configured_jobs": 500,
+  "duplicate_delivery_dispositions": 0,
+  "duplicate_terminal_success_commits": 0,
+  "end_to_end_ms": {
+    "n": 500,
+    "p50": 1066.618,
+    "p95": 2096.752,
+    "p99": 2204.9
+  },
+  "errors": {},
+  "failed": 0,
+  "http_failed": 0,
+  "http_requests": 2196,
+  "http_requests_per_second": 74.489,
+  "jobs_found_for_unconfirmed_acceptance": [],
+  "jobs_retried": 0,
+  "logical_retries": 0,
+  "not_started": 0,
+  "objects_without_observed_success": 0,
+  "observed_deliveries": 500,
+  "observed_message_ids": 500,
+  "observed_redeliveries": 0,
+  "outcomes": {
+    "verified": 500
+  },
+  "peak_inflight_logical_clients": 25,
+  "queue_observation": {
+    "deadLetter": {
+      "ApproximateNumberOfMessages": "0",
+      "ApproximateNumberOfMessagesNotVisible": "0"
+    },
+    "work": {
+      "ApproximateNumberOfMessages": "0",
+      "ApproximateNumberOfMessagesNotVisible": "0"
+    }
+  },
+  "queue_wait_ms": {
+    "n": 500,
+    "p50": 868.423,
+    "p95": 1476.198,
+    "p99": 1622.647
+  },
+  "rejected": 0,
+  "resource_stop": false,
+  "resources": {
+    "api": {
+      "p50_cpu_percent_of_core": 18.2,
+      "p95_cpu_percent_of_core": 28.1,
+      "peak_rss_mib": 59.75
+    },
+    "dispatcher": {
+      "p50_cpu_percent_of_core": 7.7,
+      "p95_cpu_percent_of_core": 21.0,
+      "peak_rss_mib": 60.12
+    },
+    "locust": {
+      "p50_cpu_percent_of_core": 7.9,
+      "p95_cpu_percent_of_core": 24.4,
+      "peak_rss_mib": 58.06
+    },
+    "moto": {
+      "p50_cpu_percent_of_core": 29.7,
+      "p95_cpu_percent_of_core": 39.4,
+      "peak_rss_mib": 79.36
+    },
+    "worker-1": {
+      "p50_cpu_percent_of_core": 16.5,
+      "p95_cpu_percent_of_core": 23.7,
+      "peak_rss_mib": 60.73
+    }
+  },
+  "result_objects": 500,
+  "routes": {
+    "result": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 500,
+        "p50": 12.742,
+        "p95": 33.093,
+        "p99": 50.923
+      },
+      "requests": 500,
+      "response_codes": {
+        "200": 500
+      },
+      "successful_latency_ms": {
+        "n": 500,
+        "p50": 12.742,
+        "p95": 33.093,
+        "p99": 50.923
+      }
+    },
+    "status": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 1196,
+        "p50": 6.143,
+        "p95": 20.172,
+        "p99": 29.363
+      },
+      "requests": 1196,
+      "response_codes": {
+        "200": 1196
+      },
+      "successful_latency_ms": {
+        "n": 1196,
+        "p50": 6.143,
+        "p95": 20.172,
+        "p99": 29.363
+      }
+    },
+    "submit": {
+      "failed": 0,
+      "latency_ms": {
+        "n": 500,
+        "p50": 20.919,
+        "p95": 72.166,
+        "p99": 170.236
+      },
+      "requests": 500,
+      "response_codes": {
+        "202": 500
+      },
+      "successful_latency_ms": {
+        "n": 500,
+        "p50": 20.919,
+        "p95": 72.166,
+        "p99": 170.236
+      }
+    }
+  },
+  "succeeded": 500,
+  "succeeded_jobs_per_second": 16.975,
+  "successful_without_object": 0,
+  "successful_worker_ms": {
+    "n": 500,
+    "p50": 19,
+    "p95": 29,
+    "p99": 43
+  },
+  "terminal": 500,
+  "test_timed_out": false,
+  "timing_disrupted": false,
+  "verified": 500,
+  "worker_attempt_ms": {
+    "n": 500,
+    "p50": 19,
+    "p95": 29,
+    "p99": 43
+  },
+  "worker_events": {
+    "dispatch_sent": 500,
+    "job_accepted": 500,
+    "job_claimed": 500,
+    "job_finished": 500
+  },
+  "worker_successes": {
+    "worker-1": 500
+  },
+  "workers": 1
+}
