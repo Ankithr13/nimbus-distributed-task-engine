@@ -101,7 +101,10 @@ def main():
             for file in args.evidence.rglob("summary.json")]
     for hybrid, label, filename in ((False, "stock Moto", "load-progression-moto"),
                                     (True, "DynamoDB Local + Moto", "load-progression-dynamodb-local")):
-        if progress := [(name, s) for name, s, mixed in data if name.startswith("progress-") and mixed == hybrid]:
+        if progress := [(name, s) for name, s, mixed in data
+                        if name.startswith("progress-") and mixed == hybrid
+                        and not s.get("timing_disrupted")
+                        and s["completion_window_seconds"] <= s["client_wall_seconds"] + 3]:
             progressive(progress, args.out, label, filename)
     if trials := [(name, s) for name, s, _ in data if name.startswith("scale-")]:
         scaling(trials, args.out)

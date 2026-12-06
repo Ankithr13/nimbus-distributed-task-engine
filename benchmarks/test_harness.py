@@ -51,6 +51,7 @@ class ReportingTests(unittest.TestCase):
         self.assertTrue(gate(summary))
         self.assertFalse(gate({**summary, "verified": 19}))
         self.assertFalse(gate({**summary, "resource_stop": True}))
+        self.assertFalse(gate({**summary, "timing_disrupted": True}))
         self.assertFalse(gate({**summary, "objects_without_observed_success": 1}))
         self.assertFalse(gate({**summary, "http_failed": 1}))
 

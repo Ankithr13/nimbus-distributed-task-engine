@@ -188,6 +188,7 @@ def run(args):
             environment.events.request.add_listener(event)
             runner = environment.create_local_runner()
             start = time.monotonic()
+            utc_start = time.time()
             users = min(args.users, count)
             runner.start(users, spawn_rate=users)
             budget = args.timeout if phase == "measured" else min(180, args.timeout)
@@ -203,15 +204,18 @@ def run(args):
                         terminated = ready.wait(timeout=12)
                     break
             elapsed = time.monotonic() - start
+            utc_elapsed = time.time() - utc_start
             runner.quit()
             write_locust(environment, phase)
             tracker = trackers[phase]
             tracker.update(requested=count, started=len(rows), wall_seconds=elapsed,
+                           utc_elapsed_seconds=utc_elapsed, clock_gap_seconds=utc_elapsed - elapsed,
                            timed_out=not terminated and not resource_stop, stop_requested=stop, resource_stop=resource_stop,
                            runner_errors=sum(item["count"] for item in runner.exceptions.values()))
             request_file.flush()
             jobs_file.flush()
-            if phase == "warmup" and (len(rows) != count or any(row["outcome"] != "verified" for row in rows.values())):
+            if phase == "warmup" and (abs(utc_elapsed - elapsed) > 3 or len(rows) != count
+                                      or any(row["outcome"] != "verified" for row in rows.values())):
                 break
     finally:
         request_file.close()

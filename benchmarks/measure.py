@@ -82,6 +82,9 @@ def summarize(directory, metadata, audit):
     completion_window = (last_complete - first_observed) if last_complete is not None else 0
     if tracker.get("timed_out") or len(finished) < len(job_ids):
         completion_window = max(completion_window, tracker.get("wall_seconds", 0))
+    clock_gap = tracker.get("clock_gap_seconds")
+    if clock_gap is None and tracker.get("wall_seconds"):
+        clock_gap = max(0, completion_window - tracker["wall_seconds"])
     outcomes = Counter(job["outcome"] for job in jobs)
     route_stats = {}
     for route in ("submit", "status", "result"):
@@ -115,6 +118,8 @@ def summarize(directory, metadata, audit):
         "outcomes": dict(outcomes), "errors": dict(Counter(job["error_code"] for job in jobs if job["error_code"])),
         "test_timed_out": tracker.get("timed_out", False), "resource_stop": tracker.get("resource_stop", False),
         "client_wall_seconds": round(tracker.get("wall_seconds", 0), 3),
+        "clock_gap_seconds": round(clock_gap, 3) if clock_gap is not None else None,
+        "timing_disrupted": clock_gap is not None and abs(clock_gap) > 3,
         "acceptance_window_seconds": round(acceptance_window, 3), "completion_window_seconds": round(completion_window, 3),
         "accepted_jobs_per_second": round(len(job_ids) / acceptance_window, 3) if acceptance_window > 0 else None,
         "completed_jobs_per_second": round(len(finished) / completion_window, 3) if completion_window > 0 else None,
@@ -149,6 +154,7 @@ def gate(summary):
     return (summary["configured_jobs"] == summary["verified"]
             and summary["accepted_unique"] == summary["verified"]
             and not summary["accepted_unfinished"] and not summary["test_timed_out"] and not summary["resource_stop"]
+            and not summary.get("timing_disrupted", False)
             and not summary["successful_without_object"] and not summary["objects_without_observed_success"]
             and not summary["duplicate_terminal_success_commits"] and not summary["audit_failed"]
             and bool(summary["http_requests"]) and summary["http_failed"] / summary["http_requests"] < .01)
